@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi" data-type="software">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="page-type" content="software"><meta name="site-kind" content="software">
+<title>Mặt Bằng Studio</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark">▥</span><div>Mặt Bằng Studio<small>Trình vẽ mặt bằng 2D</small></div></div>
+  <div class="actions"><button id="new">Bản vẽ mới</button><button id="sample">Mở mẫu</button><button class="primary" id="export">Xuất PNG</button></div>
+</header>
+<main>
+  <section class="editor" aria-label="Bản vẽ">
+    <nav id="tools" aria-label="Công cụ"></nav>
+    <div class="sheet"><canvas id="plan" aria-label="Lưới vẽ mặt bằng, dùng dòng lệnh để thao tác bằng bàn phím"></canvas><div class="sheet-title">MẶT BẰNG <span> / 2D</span></div><div class="zoom"><button id="minus" aria-label="Thu nhỏ">−</button><button id="fit">Vừa khung</button><button id="plus" aria-label="Phóng to">+</button></div></div>
+    <div class="status"><span id="hint" role="status"></span><span id="coords"></span></div>
+    <form id="command"><label for="cmd">⌘ Lệnh</label><input id="cmd" autocomplete="off" placeholder="VD: TUONG 0,0 5,0"><button class="primary">Chạy</button></form>
+  </section>
+  <aside>
+    <section><h2>Vẽ theo kích thước</h2><p>Chọn điểm đầu trên lưới, nhập chiều dài rồi chọn hướng để nối tường.</p>
+      <label for="distance">Chiều dài (m)</label><input id="distance" type="text" inputmode="decimal" value="3">
+      <div class="directions" id="directions"><button data-dir="0,-1" aria-label="Lên">↑</button><button data-dir="-1,0" aria-label="Trái">←</button><button data-dir="0,1" aria-label="Xuống">↓</button><button data-dir="1,0" aria-label="Phải">→</button></div>
+      <div class="keys" id="keys"></div>
+    </section>
+    <section><h2>Lệnh mẫu</h2><div id="examples"></div><p>Tọa độ X,Y tính bằng mét. X tăng sang phải, Y tăng xuống dưới.</p></section>
+    <section><h2>Hiển thị</h2><label class="check"><input type="checkbox" id="snap" checked> Bắt điểm mỗi 0,25 m</label><label class="check"><input type="checkbox" id="dims" checked> Hiện kích thước tường</label></section>
+  </aside>
+</main>
+</body></html>

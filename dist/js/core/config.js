@@ -17,20 +17,20 @@ export const DEFAULT_SETTINGS = {
   keypadOpacity: 50,
   showGrid: true,
   gridSpacing: 0.25,
-  unit: 'm',
-  decimals: 2,
+  unit: 'mm',
+  decimals: 0,
   showDims: true,
-  showUnit: true,
+  showUnit: false,
   gridSnap: true,
   objectSnap: true,
-  wallHatch: 'solid',
-  wallThickness: 0.13,
-  wallHeight: 3.0,
+  wallHatch: 'diagonal',
+  wallThickness: 0.15,
+  wallHeight: 2.7,
   dimOffset: 0.06,
   dimEndpoint: 'slash',
   dimAlignToLine: true,
   dimTextPos: 'outside',
-  dimColor: '#25423b',
+  dimColor: '#ff0000',
   // Màu dim thứ 2: dùng cho dim của tường bị chồng lên dim tường khác
   dimColor2: '#2563eb',
   dimFontSize: 12,
@@ -156,4 +156,4 @@ export const COLORS = {
   preview: '#0d876d',
 };
 
-export const WALL_THICKNESS = 0.13;
+export const WALL_THICKNESS = DEFAULT_SETTINGS.wallThickness;

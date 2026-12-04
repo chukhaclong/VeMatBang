@@ -4,7 +4,6 @@ const DRAG_THRESHOLD = 8;
 const INSET = 4;
 const GROUPS = [
   'view-tools', 'edit-tools', 'view3d-controls', 'model-tools', 'block-tools',
-  'draw-directions-panel', 'draw-keypad-panel', 'elevation-minimap',
 ];
 const EDGES = ['left', 'right', 'top', 'bottom'];
 const clamp = (value, max) => Math.max(0, Math.min(value, max));
@@ -21,6 +20,10 @@ export function initToolDock() {
   const sheet = document.getElementById('sheet');
   if (!sheet) return;
   const groups = GROUPS.map((id) => document.getElementById(id)).filter(Boolean);
+  const directions = document.getElementById('draw-directions-panel');
+  const minimap = document.getElementById('elevation-minimap');
+  const fixedPanels = [directions, minimap];
+  const shifts = new Map();
   const placements = readPlacements();
   let drag;
   let suppressClick;
@@ -112,7 +115,7 @@ export function initToolDock() {
         // Tiếp tục dùng vị trí đã đặt trong phiên hiện tại.
       }
     }
-    applyPlacement(group);
+    layout();
   }
 
   for (const group of groups) {
@@ -122,9 +125,9 @@ export function initToolDock() {
       if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, textarea')) return;
       drag = { group, id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(beginDrag, HOLD_MS) };
     });
-    group.addEventListener('contextmenu', (event) => {
-      if (drag?.group === group) event.preventDefault();
-    });
+    for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+      group.addEventListener(type, (event) => event.preventDefault());
+    }
     group.addEventListener('click', (event) => {
       if (suppressClick !== group || event.detail === 0) return;
       suppressClick = null;
@@ -136,11 +139,38 @@ export function initToolDock() {
   window.addEventListener('pointerup', finish);
   window.addEventListener('pointercancel', finish);
 
-  const layout = () => groups.forEach((group) => {
-    if (group !== drag?.group) applyPlacement(group);
-  });
+  function layout() {
+    for (const group of groups) {
+      if (group !== drag?.group) applyPlacement(group);
+    }
+    const topBars = groups
+      .filter((group) => group !== drag?.group && group.dataset.dockEdge === 'top' && group.offsetWidth)
+      .map((group) => group.getBoundingClientRect());
+    for (const panel of fixedPanels) {
+      if (!panel.offsetWidth) continue;
+      const rect = panel.getBoundingClientRect();
+      const naturalTop = rect.top - (shifts.get(panel) || 0);
+      const clearance = topBars.reduce((top, bar) => {
+        if (rect.left >= bar.right || rect.right <= bar.left) return top;
+        return Math.max(top, bar.bottom + INSET);
+      }, naturalTop);
+      const shift = clearance - naturalTop;
+      shifts.set(panel, shift);
+      panel.style.setProperty('--dock-clearance-shift', `${shift}px`);
+    }
+    if (directions.offsetWidth) {
+      const rect = directions.getBoundingClientRect();
+      const bounds = sheet.getBoundingClientRect();
+      sheet.style.setProperty('--tab-dock-top', `${rect.top - bounds.top - INSET}px`);
+      sheet.style.setProperty('--tab-dock-left', `${rect.left - bounds.left + INSET}px`);
+    }
+  }
   const observer = new ResizeObserver(layout);
   observer.observe(sheet);
-  for (const group of groups) observer.observe(group);
+  const visibility = new MutationObserver(layout);
+  for (const group of [...groups, ...fixedPanels]) {
+    observer.observe(group);
+    visibility.observe(group, { attributeFilter: ['hidden'] });
+  }
   layout();
 }

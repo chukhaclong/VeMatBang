@@ -1,5 +1,5 @@
 /**
- * Quản lý hộp thoại Cài đặt 4 tab (Đơn Vị, Tường, Dimension, Model 2D) và lưu trữ localStorage.
+ * Quản lý hộp thoại Cài đặt và lưu các tùy chọn.
  */
 
 import { $ } from '../core/dom.js';
@@ -21,6 +21,44 @@ import { getAllConstructionLibraryItems } from './constructionLibrary.js';
 import { syncSizeInputForMode } from './wallBuilder.js';
 
 let catalogChangeHandler = null;
+
+const controlProfiles = ['desktop', 'portrait', 'landscape'];
+const controlSizes = ['tool', 'direction', 'keypad'];
+
+function syncControlSizes() {
+  const selected = $('control-size-profile').value;
+  for (const profile of controlProfiles) {
+    for (const control of controlSizes) {
+      const saved = state.settings.controlSizes?.[profile]?.[control];
+      const percent = Number.isFinite(saved) ? Math.min(125, Math.max(75, saved)) : 100;
+      document.body.style.setProperty(`--${profile}-${control}-scale`, String(percent / 100));
+      if (profile === selected) {
+        $(`${control}-size`).value = percent;
+        $(`${control}-size-value`).textContent = `${percent}%`;
+      }
+    }
+  }
+}
+
+function initControlSizes() {
+  const profileSelect = $('control-size-profile');
+  profileSelect.addEventListener('change', syncControlSizes);
+  for (const control of controlSizes) {
+    const field = $(`${control}-size`);
+    field.addEventListener('input', () => {
+      const profile = profileSelect.value;
+      const sizes = state.settings.controlSizes;
+      state.settings = {
+        ...state.settings,
+        controlSizes: { ...sizes, [profile]: { ...sizes?.[profile], [control]: Number(field.value) } },
+      };
+      syncControlSizes();
+    });
+    field.addEventListener('change', () => saveSettings(state.settings));
+  }
+  syncControlSizes();
+  onSync(syncControlSizes);
+}
 
 const floatingPanels = [
   ['minimap-opacity', 'minimapOpacity', 'elevation-minimap'],
@@ -444,6 +482,9 @@ export function switchSettingsTab(tabName) {
 function openSettingsModal() {
   const modal = $('settings-modal');
   if (modal) modal.hidden = false;
+  $('control-size-profile').value = document.body.classList.contains('layout-portrait') ? 'portrait'
+    : document.body.classList.contains('layout-landscape') ? 'landscape' : 'desktop';
+  syncControlSizes();
   renderModelCatalogTable();
 }
 
@@ -456,6 +497,7 @@ function closeSettingsModal() {
 export function initSettings() {
   applySettingsToDom();
   initPanelOpacity();
+  initControlSizes();
 
   $('open-settings').onclick = openSettingsModal;
   $('settings-close').onclick = closeSettingsModal;

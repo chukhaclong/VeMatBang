@@ -2340,7 +2340,7 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 }
 
 .sheet.is-short :is(#model-tools, #block-tools) .tool-btn-icon {
-  width: min(var(--rail-button), calc((var(--landscape-pad) - 26px) / 5));
+  width: var(--rail-button);
 }
 
 .sheet.is-short #draw-keypad-panel {
@@ -2440,7 +2440,7 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 }
 
 .sheet.is-narrow #view3d-controls {
-  --portrait-tool-button: clamp(24px, calc((100vw - 102px) / 5), 42px);
+  --portrait-tool-button: min(calc(42px * var(--tool-scale)), calc((100vw - 102px) / 5));
 }
 
 .sheet.is-narrow .view3d-controls-divider {
@@ -2514,9 +2514,15 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   box-shadow: none;
 }
 
+.dock-movable,
+.dock-movable * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .dock-movable {
   touch-action: none;
-  user-select: none;
 }
 
 #sheet .user-docked {
@@ -2530,14 +2536,6 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   z-index: 12;
 }
 
-#sheet #draw-keypad-panel.user-docked {
-  width: min(260px, calc(100vw - 8px));
-}
-
-#sheet #elevation-minimap.user-docked {
-  width: 164px;
-}
-
 #sheet :is(.side-tools, .view3d-controls).user-docked {
   flex-direction: row !important;
 }
@@ -2548,24 +2546,127 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 
 #sheet .user-docked .tool-btn-icon {
   flex: none;
-  width: clamp(30px, 8vw, 40px);
-  height: clamp(30px, 8vw, 40px);
+  width: calc(clamp(30px, 8vw, 40px) * var(--tool-scale));
+  height: calc(clamp(30px, 8vw, 40px) * var(--tool-scale));
 }
 
 #sheet .user-docked .view3d-controls-divider {
   display: none;
 }
 
-#sheet #draw-directions-panel.user-docked .directions {
-  grid-template-areas: "up left down right";
-}
-
-#sheet #draw-directions-panel.user-docked:is([data-dock-edge="left"], [data-dock-edge="right"]) .directions {
-  grid-template-areas: "up" "left" "down" "right";
-}
-
 #sheet .user-docked.dock-dragging {
   opacity: 1;
   cursor: grabbing;
   z-index: 29;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: clamp(85px, 26%, 170px) minmax(0, 1fr);
+  gap: clamp(8px, 2vw, 20px);
+  flex: 1;
+  min-height: 0;
+}
+
+#settings-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+  overflow: auto;
+}
+
+#settings-tabs .tab-btn {
+  text-align: left;
+  white-space: normal;
+  padding-inline: 8px;
+}
+
+.settings-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#settings-modal .settings-content .setting-row :is(input, select) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+body {
+  --tool-scale: var(--desktop-tool-scale, 1);
+}
+
+.sheet {
+  --direction-scale: var(--desktop-direction-scale, 1);
+  --keypad-scale: var(--desktop-keypad-scale, 1);
+}
+
+body.layout-landscape {
+  --tool-scale: var(--landscape-tool-scale, 1);
+}
+
+body.layout-portrait {
+  --tool-scale: var(--portrait-tool-scale, 1);
+}
+
+.sheet.is-short {
+  --direction-scale: var(--landscape-direction-scale, 1);
+  --keypad-scale: var(--landscape-keypad-scale, 1);
+  --rail-button: calc(clamp(29px, 8.5dvh, 56px) * var(--tool-scale));
+  --landscape-pad: calc(clamp(174px, 23vw, 280px) * var(--keypad-scale));
+}
+
+.sheet.is-narrow {
+  --direction-scale: var(--portrait-direction-scale, 1);
+  --keypad-scale: var(--portrait-keypad-scale, 1);
+  --direction-button: calc(clamp(30px, 10.5vw, 44px) * var(--direction-scale));
+  --portrait-tool-button: min(calc(clamp(30px, 9.5vw, 42px) * var(--tool-scale)), calc((100vw - 104px) / 5));
+}
+
+.sheet.is-narrow #draw-keypad-panel {
+  width: min(calc(360px * var(--keypad-scale)), calc((100% - 120px) * var(--keypad-scale)), calc(100% - var(--direction-button) * 3 - 25px));
+  grid-template-rows: repeat(4, calc(clamp(30px, 5.2dvh, 43px) * var(--keypad-scale)));
+}
+
+.sheet.is-short #draw-keypad-panel {
+  max-height: calc(460px * var(--keypad-scale));
+  height: min(calc((100% - var(--rail-button) - 16px) * var(--keypad-scale)), calc(100% - var(--rail-button) - 16px));
+  top: auto;
+}
+
+.sheet.is-short #draw-directions-panel .directions button {
+  width: calc(var(--landscape-direction-base, 36px) * var(--direction-scale));
+  height: calc(var(--landscape-direction-base, 36px) * var(--direction-scale));
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (max-height: 390px) and (orientation: landscape) {
+  .sheet.is-short { --landscape-direction-base: 31px; }
+}
+
+.sheet:not(.is-narrow):not(.is-short) #draw-keypad-panel {
+  zoom: var(--keypad-scale);
+}
+
+.sheet:not(.is-narrow):not(.is-short) #draw-directions-panel .directions button {
+  zoom: var(--direction-scale);
+}
+
+body:not(.layout-portrait):not(.layout-landscape) .sheet :is(.side-tools, .view3d-controls):not(.user-docked) .tool-btn-icon,
+.header-tools .tool-btn-icon {
+  zoom: var(--tool-scale);
+}
+
+#sheet :is(#elevation-minimap, #draw-directions-panel) {
+  translate: 0 var(--dock-clearance-shift, 0px);
+}
+
+#sheet:has(#draw-directions-panel:not([hidden])) #touch-tab {
+  top: var(--tab-dock-top, 4px);
+  left: var(--tab-dock-left, 4px);
+  bottom: auto;
+  right: auto;
+  translate: 0 -100%;
 }

@@ -204,16 +204,37 @@
         <button id="settings-close" type="button" aria-label="Đóng">✕</button>
       </div>
 
-      <div class="tabs" id="settings-tabs" role="tablist">
+      <div class="settings-layout">
+      <div class="tabs" id="settings-tabs" role="tablist" aria-orientation="vertical">
         <button type="button" class="tab-btn active" data-tab="general" role="tab" aria-selected="true">Cài đặt chung</button>
-        <button type="button" class="tab-btn" data-tab="grid" role="tab" aria-selected="false">Lưới</button>
         <button type="button" class="tab-btn" data-tab="unit" role="tab" aria-selected="false">Đơn Vị</button>
         <button type="button" class="tab-btn" data-tab="wall" role="tab" aria-selected="false">Tường</button>
         <button type="button" class="tab-btn" data-tab="dimension" role="tab" aria-selected="false">Dimension</button>
         <button type="button" class="tab-btn" data-tab="models" role="tab" aria-selected="false">Model 2D</button>
       </div>
 
+      <div class="settings-content">
       <div class="tab-panel" data-tab-panel="general">
+        <div class="setting-row">
+          <label for="control-size-profile">Bố cục màn hình</label>
+          <select id="control-size-profile">
+            <option value="desktop">Máy tính</option>
+            <option value="portrait">Di động màn hình đứng</option>
+            <option value="landscape">Di động màn hình ngang</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label for="tool-size">Nút công cụ <output id="tool-size-value" for="tool-size">100%</output></label>
+          <input id="tool-size" type="range" min="75" max="125" step="5" value="100">
+        </div>
+        <div class="setting-row">
+          <label for="direction-size">Nút điều hướng <output id="direction-size-value" for="direction-size">100%</output></label>
+          <input id="direction-size" type="range" min="75" max="125" step="5" value="100">
+        </div>
+        <div class="setting-row">
+          <label for="keypad-size">Bảng số <output id="keypad-size-value" for="keypad-size">100%</output></label>
+          <input id="keypad-size" type="range" min="75" max="125" step="5" value="100">
+        </div>
         <div class="setting-row">
           <label for="minimap-opacity">Độ hiển thị bản đồ mini khi rảnh <output id="minimap-opacity-value" for="minimap-opacity">50%</output></label>
           <input id="minimap-opacity" type="range" min="10" max="100" value="50">
@@ -226,9 +247,7 @@
           <label for="keypad-opacity">Độ hiển thị bảng số khi rảnh <output id="keypad-opacity-value" for="keypad-opacity">50%</output></label>
           <input id="keypad-opacity" type="range" min="10" max="100" value="50">
         </div>
-      </div>
-
-      <div class="tab-panel" data-tab-panel="grid" hidden>
+        <h3>Lưới</h3>
         <label class="check">
           <input type="checkbox" id="show-grid" checked>
           Bật lưới
@@ -250,7 +269,7 @@
           Hiện kích thước tường
         </label>
         <label class="check">
-          <input type="checkbox" id="show-unit" checked>
+          <input type="checkbox" id="show-unit">
           Hiển thị đơn vị
         </label>
         <label class="check">
@@ -261,18 +280,18 @@
         <div class="setting-row">
           <label for="unit">Đơn vị nhập liệu</label>
           <select id="unit">
-            <option value="m" selected>Mét (m)</option>
+            <option value="m">Mét (m)</option>
             <option value="cm">Centimet (cm)</option>
-            <option value="mm">Milimet (mm)</option>
+            <option value="mm" selected>Milimet (mm)</option>
           </select>
         </div>
 
         <div class="setting-row">
           <label for="decimals">Số thập phân</label>
           <select id="decimals">
-            <option value="0">0</option>
+            <option value="0" selected>0</option>
             <option value="1">0.0</option>
-            <option value="2" selected>0.00</option>
+            <option value="2">0.00</option>
             <option value="3">0.000</option>
           </select>
         </div>
@@ -282,8 +301,8 @@
         <div class="setting-row">
           <label for="wall-hatch">Kiểu ký hiệu hatch tường</label>
           <select id="wall-hatch">
-            <option value="solid" selected>Tô đặc</option>
-            <option value="diagonal">Gạch chéo 45°</option>
+            <option value="solid">Tô đặc</option>
+            <option value="diagonal" selected>Gạch chéo 45°</option>
             <option value="cross">Caro chéo</option>
             <option value="double">Viền 2 nét</option>
           </select>
@@ -358,6 +377,8 @@
           </label>
         </div>
         <div id="model-catalog-list" class="model-catalog-list"></div>
+      </div>
+      </div>
       </div>
     </div>
   </div>

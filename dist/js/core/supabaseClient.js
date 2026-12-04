@@ -4,8 +4,8 @@
  */
 
 const SUPABASE_CFG_KEY = 'mat-bang-studio-supabase-v1';
-const DEFAULT_SUPABASE_URL = 'https://puopkfwodanedlnlqagb.supabase.co';
-const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB1b3BrZndvZGFuZWRsbmxxYWdiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MzkwODgsImV4cCI6MjExMTMxNTA4OH0.7dpPukboRDRQxHc5qDNAhckzZu6cEntrU9rV7W3X4M8';
+const DEFAULT_SUPABASE_URL = 'https://wuardbzboqicwivzptkc.supabase.co';
+const DEFAULT_SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1YXJkYnpib3FpY3dpdnpwdGtjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzNDkzNTMsImV4cCI6MjExMTkyNTM1M30.DXLGLEaWS2MEEtMSIkmkl062uVTjlS-V4yjVDoffrWs';
 
 export function getSupabaseConfig() {
   const winCfg = typeof window !== 'undefined' ? window.__SUPABASE_CONFIG__ : null;

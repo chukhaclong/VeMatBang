@@ -1,30 +1,368 @@
 <!doctype html>
 <html lang="vi" data-type="software">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="page-type" content="software"><meta name="site-kind" content="software">
-<title>Mặt Bằng Studio</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Mặt Bằng Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.js"></script>
 </head>
 <body>
-<header>
-  <div class="brand"><span class="mark">▥</span><div>Mặt Bằng Studio<small>Trình vẽ mặt bằng 2D</small></div></div>
-  <div class="actions"><button id="new">Bản vẽ mới</button><button id="sample">Mở mẫu</button><button class="primary" id="export">Xuất PNG</button></div>
-</header>
-<main>
-  <section class="editor" aria-label="Bản vẽ">
-    <nav id="tools" aria-label="Công cụ"></nav>
-    <div class="sheet"><canvas id="plan" aria-label="Lưới vẽ mặt bằng, dùng dòng lệnh để thao tác bằng bàn phím"></canvas><div class="sheet-title">MẶT BẰNG <span> / 2D</span></div><div class="zoom"><button id="minus" aria-label="Thu nhỏ">−</button><button id="fit">Vừa khung</button><button id="plus" aria-label="Phóng to">+</button></div></div>
-    <div class="status"><span id="hint" role="status"></span><span id="coords"></span></div>
-    <form id="command"><label for="cmd">⌘ Lệnh</label><input id="cmd" autocomplete="off" placeholder="VD: TUONG 0,0 5,0"><button class="primary">Chạy</button></form>
-  </section>
-  <aside>
-    <section><h2>Vẽ theo kích thước</h2><p>Chọn điểm đầu trên lưới, nhập chiều dài rồi chọn hướng để nối tường.</p>
-      <label for="distance">Chiều dài (m)</label><input id="distance" type="text" inputmode="decimal" value="3">
-      <div class="directions" id="directions"><button data-dir="0,-1" aria-label="Lên">↑</button><button data-dir="-1,0" aria-label="Trái">←</button><button data-dir="0,1" aria-label="Xuống">↓</button><button data-dir="1,0" aria-label="Phải">→</button></div>
-      <div class="keys" id="keys"></div>
+  <header>
+    <div class="brand">
+      <span class="mark">▥</span>
+      <div>
+        <span id="project-name" class="project-name" title="Tên công trình — đổi trong Lưu → Lưu tên bản vẽ"></span>
+      </div>
+    </div>
+    <div class="actions">
+      <div id="history-tools" class="tool-group header-tools" role="toolbar" aria-label="Xóa / Hoàn tác / Làm lại"></div>
+      <button id="new" type="button">Bản vẽ mới</button>
+      <div class="save-menu">
+        <button id="save-menu-btn" class="primary" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="save-menu">
+          Lưu <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        <div id="save-menu" class="save-menu-list" hidden>
+          <form id="save-name-form" class="save-name-form">
+            <label for="save-name-input">Lưu tên bản vẽ</label>
+            <div class="save-name-row">
+              <input id="save-name-input" type="text" placeholder="Tên công trình" autocomplete="off">
+              <button class="primary" type="submit">Lưu</button>
+            </div>
+          </form>
+          <button id="export-dxf" type="button" class="save-item">Lưu .dxf <small>AutoCAD, khổ A3</small></button>
+          <button id="export-3d" type="button" class="save-item">Lưu .dae <small>Mô hình 3D cho SketchUp</small></button>
+          <button id="export" type="button" class="save-item">Lưu .png <small>Ảnh màn hình hiện tại</small></button>
+        </div>
+      </div>
+      <button id="open-settings" type="button">Cài đặt</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="editor" aria-label="Bản vẽ">
+      <div id="sheet" class="sheet">
+        <canvas id="plan" aria-label="Lưới vẽ mặt bằng 2D"></canvas>
+        <div id="sheet-title" class="sheet-title">MẶT BẰNG <span>/ 2D</span></div>
+
+        <!-- Ô sửa trực tiếp giá trị khi click vào dim -->
+        <form id="dim-edit-popover" class="dim-edit-popover" hidden>
+          <input id="dim-edit-input" type="text" inputmode="decimal" aria-label="Nhập kích thước dim mới">
+          <button class="primary" type="submit">OK</button>
+        </form>
+
+        <!-- 2 nút xoay trái/phải ở giữa cạnh trên khung làm việc 2D -->
+        <div id="rotate-controls" class="rotate-controls" hidden aria-label="Xoay đối tượng">
+          <button id="rotate-left" type="button">↺ Xoay trái</button>
+          <button id="rotate-right" type="button">↻ Xoay phải</button>
+        </div>
+
+        <!-- Sửa dim: tăng / giảm khoảng cách đường dim (chiều dài chân dim) của dim đang chọn -->
+        <div id="dim-offset-controls" class="rotate-controls" hidden aria-label="Chiều dài chân dim">
+          <button id="dim-offset-minus" type="button" title="Rút ngắn chân dim (phím -)">− Chân dim</button>
+          <button id="dim-offset-plus" type="button" title="Kéo dài chân dim (phím +)">+ Chân dim</button>
+        </div>
+
+        <!-- 2 lựa chọn di chuyển tường gặp góc không vuông -->
+        <div id="wall-move-controls" class="rotate-controls" hidden aria-label="Kiểu di chuyển tường">
+          <button id="wall-move-keep-length" class="active" type="button">Theo kích thước tường cũ</button>
+          <button id="wall-move-keep-angle" type="button">Theo góc tường hiện tại</button>
+        </div>
+
+        <!-- Cụm phải (từ ngoài vào trong): bảng Layer, cột nút model + bàn phím số, danh mục model.
+             Bàn phím số căn góc dưới, đẩy cột nút model lên trên. -->
+        <div class="right-area">
+          <!-- Bảng quản lý Layer / Group (bật tắt hiển thị 2D/3D & di chuyển theo nhóm) -->
+          <div id="layer-panel" class="layer-panel" hidden aria-label="Quản lý Layer và Group">
+            <div class="layer-panel-header">
+              <strong>Layer / Group</strong>
+              <button id="layer-panel-close" type="button" aria-label="Đóng">✕</button>
+            </div>
+            <label class="check layer-group-move">
+              <input type="checkbox" id="move-group-toggle">
+              Di chuyển cả Group theo Layer
+            </label>
+            <div id="layer-list" class="layer-list"></div>
+          </div>
+
+          <div class="right-rail">
+            <!-- Bản đồ mini góc trên bên phải thể hiện hướng A, B, C, D tương tác chuyển hướng -->
+            <div id="elevation-minimap" class="elevation-minimap" hidden aria-label="Bản đồ hướng A B C D">
+              <canvas id="elevation-minimap-canvas" width="112" height="112"></canvas>
+              <button type="button" class="minimap-dir minimap-dir-a" data-dir="A" title="Chuyển nhanh hướng A">A</button>
+              <button type="button" class="minimap-dir minimap-dir-b" data-dir="B" title="Chuyển nhanh hướng B">B</button>
+              <button type="button" class="minimap-dir minimap-dir-c" data-dir="C" title="Chuyển nhanh hướng C">C</button>
+              <button type="button" class="minimap-dir minimap-dir-d" data-dir="D" title="Chuyển nhanh hướng D">D</button>
+            </div>
+
+            <!-- Nút model (Tường / Cửa / Cầu thang / Nội thất / Xây dựng): xếp dọc, căn cạnh phải -->
+            <div id="model-tools" class="side-tools side-tools-right" role="toolbar" aria-label="Model" aria-orientation="vertical"></div>
+
+            <!-- Công cụ 3D vẽ khối lồi / khối lõm trên tường: căn cạnh phải (chỉ hiện ở chế độ 3D) -->
+            <div id="block-tools" class="side-tools" hidden role="toolbar" aria-label="Khối tường" aria-orientation="vertical">
+              <button id="view3d-bump" type="button" class="tool-btn-icon" title="Khối lồi trên tường: click điểm đầu, click điểm cuối (hoặc nhập Dài x Cao), rồi nhập độ dày" aria-label="Tạo khối lồi trên tường" aria-pressed="false">
+                <svg viewBox="0 0 24 24"><path d="M4 4v16"/><path d="M4 8h9v8H4"/><path d="M13 8l4-2v8l-4 2"/><path d="M4 8l4-2h9"/></svg>
+              </button>
+              <button id="view3d-recess" type="button" class="tool-btn-icon" title="Khối lõm trên tường: click điểm đầu, click điểm cuối (hoặc nhập Dài x Cao), rồi nhập độ sâu" aria-label="Tạo khối lõm trên tường" aria-pressed="false">
+                <svg viewBox="0 0 24 24"><path d="M4 4v16"/><path d="M4 8h12v8H4"/><path d="M8 10.5h6v3H8z" stroke-dasharray="2 1.5"/></svg>
+              </button>
+            </div>
+
+            <!-- Bàn phím số bên phải (hiện khi vẽ hoặc đang chọn đối tượng để di chuyển) -->
+            <div id="draw-keypad-panel" class="sheet-panel sheet-panel-right" hidden aria-label="Nhập kích thước">
+              <label id="size-label" for="distance">Chiều dài (m)</label>
+              <div class="size-input-row">
+                <input id="distance" type="text" inputmode="decimal" value="3" placeholder="VD: 3">
+                <button id="size-backspace" type="button" aria-label="Xóa ký tự cuối" title="Xóa ký tự cuối">⌫</button>
+              </div>
+              <div class="keys" id="keys"></div>
+              <button id="confirm-draw" class="primary confirm-draw" type="button">Xác nhận (Enter)</button>
+            </div>
+          </div>
+
+          <!-- Bảng danh sách Cửa căn cạnh phải -->
+          <aside id="door-dock" class="sheet-dock" hidden aria-label="Danh mục cửa"></aside>
+
+          <!-- Bảng danh sách Nội thất căn cạnh phải -->
+          <aside id="furniture-dock" class="sheet-dock" hidden aria-label="Danh mục nội thất"></aside>
+
+          <!-- Bảng danh sách Xây dựng (4 tab + thư viện riêng) căn cạnh phải -->
+          <aside id="construction-dock" class="sheet-dock" hidden aria-label="Thư viện xây dựng"></aside>
+        </div>
+
+        <!-- Cột trái: 3D/2D + Mặt bằng/Tường ở góc trên; Chọn / Di chuyển / Xoay (2D) hoặc điều hướng 3D ở giữa;
+             bảng khóa hướng (khi vẽ / di chuyển) ở góc dưới, đẩy cụm nút lên trên -->
+        <!-- Nút Tab cho cảm ứng (điện thoại / máy tính bảng): cạnh trong nút 3D/2D -->
+        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi chế độ vẽ tường (Ng / Tr / Cột / Tay), đảo bên dim…">Tab</button>
+
+        <div class="left-rail">
+          <div id="view-tools" class="side-tools" role="toolbar" aria-label="Chế độ xem" aria-orientation="vertical"></div>
+          <div id="edit-tools" class="side-tools" role="toolbar" aria-label="Công cụ thao tác" aria-orientation="vertical"></div>
+          <!-- Công cụ điều hướng 3D: xếp dọc, căn cạnh trái khung làm việc (chỉ hiện ở chế độ 3D) -->
+          <div id="view3d-controls" class="view3d-controls" hidden role="toolbar" aria-label="Điều hướng 3D" aria-orientation="vertical">
+            <button id="view3d-orbit" type="button" class="tool-btn-icon" title="Xoay quanh (Orbit) — kéo để xoay góc nhìn" aria-label="Xoay quanh (Orbit)" aria-pressed="true">
+              <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M12 3v18"/><path d="M18.5 6.5l1.8 1.2-.2-2.2"/></svg>
+            </button>
+            <button id="view3d-pan" type="button" class="tool-btn-icon" title="Dời khung nhìn (Pan) — kéo để dời" aria-label="Dời khung nhìn (Pan)" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
+            </button>
+            <button id="view3d-reset" type="button" class="tool-btn-icon" title="Đặt lại góc nhìn (nháy đúp)" aria-label="Đặt lại góc nhìn">
+              <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg>
+            </button>
+            <span class="view3d-controls-divider" aria-hidden="true"></span>
+            <button id="view3d-hide-models" type="button" class="tool-btn-icon" title="Tự ẩn model phía trước khi xoay (giống tường)" aria-label="Tự ẩn model phía trước khi xoay" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" stroke-dasharray="2.5 2"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+            </button>
+            <button id="view3d-hide-none" type="button" class="tool-btn-icon" title="Không ẩn gì khi xoay (hiện đầy đủ tường và model)" aria-label="Không ẩn gì khi xoay" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+          <!-- Nút điều hướng bên trái (hiện khi vẽ hoặc đang chọn đối tượng để di chuyển) -->
+          <div id="draw-directions-panel" class="sheet-panel sheet-panel-left" hidden aria-label="Khóa hướng">
+            <div class="directions" id="directions">
+              <button class="dir-up" type="button" data-dir="0,-1" aria-label="Lên">↑</button>
+              <button class="dir-left" type="button" data-dir="-1,0" aria-label="Trái">←</button>
+              <button class="dir-down" type="button" data-dir="0,1" aria-label="Xuống">↓</button>
+              <button class="dir-right" type="button" data-dir="1,0" aria-label="Phải">→</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Dòng dưới cùng: trạng thái, Vừa khung, tab Layer -->
+      <div class="status">
+        <span id="hint" role="status"></span>
+        <div class="zoom">
+          <button id="fit" type="button">Vừa khung</button>
+        </div>
+        <div class="tray-tabs" role="tablist" aria-label="Bảng phụ">
+          <button id="layer-tab" type="button" class="tray-tab" role="tab" aria-controls="layer-panel" aria-expanded="false" title="Bật / tắt bảng Layer / Group">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>
+            Layer
+          </button>
+        </div>
+      </div>
     </section>
-    <section><h2>Lệnh mẫu</h2><div id="examples"></div><p>Tọa độ X,Y tính bằng mét. X tăng sang phải, Y tăng xuống dưới.</p></section>
-    <section><h2>Hiển thị</h2><label class="check"><input type="checkbox" id="snap" checked> Bắt điểm mỗi 0,25 m</label><label class="check"><input type="checkbox" id="dims" checked> Hiện kích thước tường</label></section>
-  </aside>
-</main>
-</body></html>
+  </main>
+
+  <!-- Hộp thoại Cài đặt -->
+  <div id="settings-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settings-title">Cài đặt</h2>
+        <button id="settings-close" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <div class="tabs" id="settings-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="grid" role="tab" aria-selected="true">Lưới</button>
+        <button type="button" class="tab-btn" data-tab="unit" role="tab" aria-selected="false">Đơn Vị</button>
+        <button type="button" class="tab-btn" data-tab="wall" role="tab" aria-selected="false">Tường</button>
+        <button type="button" class="tab-btn" data-tab="dimension" role="tab" aria-selected="false">Dimension</button>
+        <button type="button" class="tab-btn" data-tab="models" role="tab" aria-selected="false">Model 2D</button>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="grid">
+        <label class="check">
+          <input type="checkbox" id="show-grid" checked>
+          Bật lưới
+        </label>
+        <label class="check">
+          <input type="checkbox" id="snap" checked>
+          Bật snap lưới (nhảy theo khoảng cách lưới)
+        </label>
+
+        <div class="setting-row">
+          <label id="grid-spacing-label" for="grid-spacing">Khoảng cách lưới (m)</label>
+          <input id="grid-spacing" type="number" step="any" min="0.01" value="0.25">
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="unit" hidden>
+        <label class="check">
+          <input type="checkbox" id="dims" checked>
+          Hiện kích thước tường
+        </label>
+        <label class="check">
+          <input type="checkbox" id="show-unit" checked>
+          Hiển thị đơn vị
+        </label>
+        <label class="check">
+          <input type="checkbox" id="object-snap" checked>
+          Tự động bắt điểm đã vẽ
+        </label>
+
+        <div class="setting-row">
+          <label for="unit">Đơn vị nhập liệu</label>
+          <select id="unit">
+            <option value="m" selected>Mét (m)</option>
+            <option value="cm">Centimet (cm)</option>
+            <option value="mm">Milimet (mm)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label for="decimals">Số thập phân</label>
+          <select id="decimals">
+            <option value="0">0</option>
+            <option value="1">0.0</option>
+            <option value="2" selected>0.00</option>
+            <option value="3">0.000</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="wall" hidden>
+        <div class="setting-row">
+          <label for="wall-hatch">Kiểu ký hiệu hatch tường</label>
+          <select id="wall-hatch">
+            <option value="solid" selected>Tô đặc</option>
+            <option value="diagonal">Gạch chéo 45°</option>
+            <option value="cross">Caro chéo</option>
+            <option value="double">Viền 2 nét</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label id="wall-thickness-label" for="wall-thickness">Độ dày mặc định (m)</label>
+          <input id="wall-thickness" type="number" step="any" min="0.001" value="0.13">
+        </div>
+
+        <div class="setting-row">
+          <label id="wall-height-label" for="wall-height">Chiều cao tường mặc định (m)</label>
+          <input id="wall-height" type="number" step="any" min="0.5" value="3">
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="dimension" hidden>
+        <div class="setting-row">
+          <label id="dim-offset-label" for="dim-offset">Khoảng hở chân dim (m)</label>
+          <input id="dim-offset" type="number" step="any" min="0" value="0.06">
+        </div>
+
+        <div class="setting-row">
+          <label for="dim-endpoint">Endpoints (kiểu đầu mút)</label>
+          <select id="dim-endpoint">
+            <option value="slash" selected>Gạch chéo (/)</option>
+            <option value="arrow">Mũi tên (↔)</option>
+            <option value="dot">Chấm tròn (•)</option>
+            <option value="none">Không có</option>
+          </select>
+        </div>
+
+        <label class="check">
+          <input type="checkbox" id="dim-align-line" checked>
+          Align to dimension line
+        </label>
+
+        <div class="setting-row">
+          <label for="dim-text-pos">Vị trí số kích thước</label>
+          <select id="dim-text-pos">
+            <option value="outside" selected>Ngoài đường dim</option>
+            <option value="center">Giữa đường dim</option>
+            <option value="inside">Trong đường dim</option>
+          </select>
+        </div>
+
+        <div class="setting-row setting-inline">
+          <label for="dim-color">Màu đường dim</label>
+          <input id="dim-color" type="color" value="#25423b">
+        </div>
+
+        <div class="setting-row setting-inline">
+          <label for="dim-color-2" title="Dùng cho dim của tường bị chồng lên dim tường khác">Màu dim 2 (khi dim chồng nhau)</label>
+          <input id="dim-color-2" type="color" value="#2563eb">
+        </div>
+
+        <div class="setting-row">
+          <label for="dim-font-size">Cỡ chữ kích thước (px)</label>
+          <input id="dim-font-size" type="number" min="8" max="28" step="1" value="12">
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="models" hidden>
+        <div class="model-subtabs" role="tablist" aria-label="Nhóm nút Model 2D">
+          <button type="button" class="model-subtab-btn active" data-model-tab="door">Cửa</button>
+          <button type="button" class="model-subtab-btn" data-model-tab="furniture">Nội thất</button>
+          <button type="button" class="model-subtab-btn" data-model-tab="construction">Xây dựng</button>
+          <button type="button" class="model-subtab-btn" data-model-tab="other">Khác</button>
+          <label class="dxf-import-btn" title="Nhập model 3D (.skp, .obj, .dae) hoặc .dxf">
+            + Nhập .SKP / .DXF
+            <input id="dxf-import-file" type="file" accept=".skp,.dxf,.obj,.dae" hidden>
+          </label>
+        </div>
+        <div id="model-catalog-list" class="model-catalog-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại xóa dim (chế độ Sửa dim) -->
+  <div id="dim-delete-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dim-delete-title">
+    <div class="modal-card dim-delete-card">
+      <h2 id="dim-delete-title">Xóa dim</h2>
+      <p id="dim-delete-desc">Chọn dim cần xóa.</p>
+      <div class="dim-delete-actions">
+        <button id="dim-del-one" class="primary" type="button">Xóa dim đã chọn</button>
+        <button id="dim-del-all" type="button">Xóa tất cả dim mé tường này</button>
+        <button id="dim-del-reset" type="button">Đặt lại vị trí chân dim</button>
+        <button id="dim-del-cancel" type="button">Hủy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hộp thoại xác nhận tạo bản vẽ mới -->
+  <div id="new-plan-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="new-plan-title">
+    <div class="modal-card">
+      <h2 id="new-plan-title">Tạo bản vẽ mới</h2>
+      <p>Bạn có muốn lưu bản vẽ hiện tại (file .dxf) trước khi tạo bản vẽ mới không?</p>
+      <div class="modal-actions">
+        <button id="modal-cancel" type="button">Hủy</button>
+        <button id="modal-discard" type="button">Không lưu</button>
+        <button id="modal-save-new" class="primary" type="button">Lưu DXF &amp; Tạo mới</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

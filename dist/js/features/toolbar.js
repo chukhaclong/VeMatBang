@@ -1,0 +1,945 @@
+/**
+ * Thanh công cụ 2 phần:
+ * - Nhóm 1 (tác vụ chung + chuyển chế độ Mặt bằng / Tường): Chọn, Di chuyển, Xoay, Xóa, Hoàn tác, Làm lại, Mặt bằng/Tường.
+ * - Nhóm 2 (vẽ): Tường, Cửa, Cầu thang, Nội thất, Xây dựng (phân loại động theo tab Model 2D và chế độ xem).
+ */
+
+import { FURNITURE_CATEGORIES, MODES } from '../core/config.js';
+import { $, createButton } from '../core/dom.js';
+import {
+  getCardinalDirectionLetter,
+  getDefaultStandingPoint,
+  getRotateStep,
+  getSymbolRotatePivots,
+  rotateItemAroundPivot,
+  getOutwardWallSign,
+  getFreeDimGeometry,
+} from '../core/geometry.js';
+import { canRedo, canUndo, commitChange, redo, undo } from '../core/history.js';
+import { saveSettings } from '../core/storage.js';
+import { isBlockTool, resetBlockDraft, syncBlockKeypad } from './wallBlock.js';
+import { isTouchUI, onTouchUI } from '../core/touch.js';
+import {
+  getAllCatalogModels,
+  getAllLayers,
+  getModelConfig,
+  isModelVisibleInView,
+  setLayerVisible,
+} from '../core/modelCatalog.js';
+import { onSync, setNotice, state } from '../core/state.js';
+import { formatLength } from '../core/units.js';
+import { draw } from '../canvas/renderer.js';
+import { fitToView } from '../canvas/viewport.js';
+import { VIEW3D_DEFAULT } from '../canvas/view3d.js';
+import {
+  getAllConstructionLibraryItems,
+  getConstructionItemMeta,
+  getFirstConstructionMode,
+  initConstructionDock,
+  isConstructionMode,
+  refreshConstructionDockSelection,
+} from './constructionLibrary.js';
+import { onModelCatalogChange } from './settings.js';
+import { syncSizeInputForMode } from './wallBuilder.js';
+
+const TOOL_ICONS = {
+  select: '<svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2-3 6z"/></svg>',
+  move: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>',
+  rotate: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+  delete: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  dimEdit: '<svg viewBox="0 0 24 24"><path d="M3 15v6M14 15v6M3 18h11"/><path d="M15 11l5-5-2-2-5 5-1 3z"/></svg>',
+  dims: '<svg viewBox="0 0 24 24"><path d="M3 8v8M21 8v8M3 12h18"/><path d="M6 9.5l-3 2.5 3 2.5M18 9.5l3 2.5-3 2.5"/></svg>',
+  redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>',
+  viewPlan: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h9v9M15 3v6h6"/></svg>',
+  viewWall: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14"/><path d="M2 20h20M8 10h4v8H8zM15 8h3v4h-3z"/></svg>',
+  view3d: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
+  layers: '<svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5z"/><path d="M2 12l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg>',
+  wall: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12"/><path d="M3 12h18M9 6v6M15 12v6"/></svg>',
+  door: '<svg viewBox="0 0 24 24"><path d="M5 20V4h10v16M3 20h18"/><circle cx="12" cy="12" r="1"/></svg>',
+  stairs: '<svg viewBox="0 0 24 24"><path d="M4 20h4v-4h4v-4h4V8h4"/></svg>',
+  furniture: '<svg viewBox="0 0 24 24"><path d="M5 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5"/><path d="M3 12h18v5H3zM5 17v3M19 17v3"/></svg>',
+  construction: '<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+};
+
+function createIconButton(parent, iconSvg, title, onClick, id) {
+  const btn = createButton(parent, '', onClick, id);
+  btn.classList.add('tool-btn-icon');
+  btn.innerHTML = iconSvg;
+  btn.title = title;
+  btn.setAttribute('aria-label', title);
+  return btn;
+}
+let lastDoorMode = 'door';
+let lastFurnitureMode = 'table';
+let lastConstructionMode = null;
+
+function getDockForGroup(group) {
+  if (group === 'door') return 'door';
+  if (group === 'living' || group === 'kitchen' || group === 'bedroom') return 'furniture';
+  if (
+    group === 'panel_board' ||
+    group === 'outlet' ||
+    group === 'plumbing' ||
+    group === 'other_detail'
+  ) {
+    return 'construction';
+  }
+  return 'direct';
+}
+
+function getModeDisplayName(mode) {
+  if (isConstructionMode(mode)) {
+    return getConstructionItemMeta(mode)?.label || 'chi tiết xây dựng';
+  }
+  return MODES[mode] || 'đối tượng';
+}
+
+function getModeHint(mode) {
+  if (state.viewMode === '3d') {
+    return 'Chế độ 3D (chỉ xem): chọn Orbit / Pan ở cột bên trái rồi kéo; Shift đổi tạm công cụ, chuột phải để dời, lăn chuột để phóng, nháy đúp để đặt lại.';
+  }
+  if (state.viewMode === 'wall' && !state.activeWallView) {
+    return 'Chạm mặt bằng để dời vị trí đứng, rồi di chuột tới mặt tường (hiện màu đỏ) và chạm để xem mặt đứng.';
+  }
+  if (mode === 'wall') {
+    if (state.freehandMode) {
+      return 'Vẽ Tay [Tab đổi chế độ]: kéo một nét theo hướng tường, thả ra để tự nhận thành đoạn tường thẳng.';
+    }
+    if (state.columnMode) {
+      return 'Cột [Tab đổi chế độ]: rê chuột lên tường để xem trước cột vừa chỗ đó, click để đánh dấu cột.';
+    }
+    const tag = state.wallAlign === 'inner' ? 'Trong (Tr)' : 'Ngoài (Ng)';
+    return `Tường [${tag} · Tab đổi Ng / Tr / Cột]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
+  }
+  if (mode === 'select') return 'Chọn một đối tượng để thao tác hoặc xóa.';
+  if (mode === 'move') {
+    if (state.selected < 0) {
+      return 'Chạm vào đối tượng để kéo, hoặc chọn hướng + nhập khoảng cách rồi Enter.';
+    }
+    return 'Kéo đối tượng, hoặc bấm phím hướng để khóa trục + nhập khoảng cách rồi nhấn Enter.';
+  }
+  if (mode === 'rotate') {
+    if (state.selected < 0) return 'Chạm vào cửa, nội thất hoặc chi tiết xây dựng để hiện 5 điểm xoay.';
+    const item = state.items[state.selected];
+    if (item && getRotateStep(item.type) === 0) return 'Tường không hỗ trợ xoay (0°).';
+    return 'Chọn 1 trong 5 điểm xoay (4 góc hoặc tâm) rồi bấm Xoay trái / Xoay phải.';
+  }
+  return `Chạm điểm đầu để đặt ${getModeDisplayName(mode).toLowerCase()}, chọn hướng rồi nhập Dài x Rộng.`;
+}
+
+function getCursorForMode(mode) {
+  if (mode === 'move') return 'move';
+  if (mode === 'select' || mode === 'rotate') return 'default';
+  return 'crosshair';
+}
+
+function getVisibleModelsForDock(dockType) {
+  const catalog = getAllCatalogModels(getAllConstructionLibraryItems());
+  return catalog.filter(
+    (m) => getDockForGroup(m.group) === dockType && isModelVisibleInView(m.key, state.viewMode, m.group)
+  );
+}
+
+function syncDockPanels(mode) {
+  const cfg =
+    mode === 'select' || mode === 'move' || mode === 'rotate' || mode === 'wall'
+      ? null
+      : getModelConfig(mode);
+  const dockType = cfg ? getDockForGroup(cfg.group) : null;
+
+  const is3d = state.viewMode === '3d';
+  const isDoor = !is3d && dockType === 'door' && getVisibleModelsForDock('door').length > 1;
+  const isFurniture = !is3d && dockType === 'furniture' && getVisibleModelsForDock('furniture').length > 1;
+  const isConstruction =
+    !is3d && dockType === 'construction' && getVisibleModelsForDock('construction').length > 1;
+
+  const doorDock = $('door-dock');
+  const furnitureDock = $('furniture-dock');
+  const constructionDock = $('construction-dock');
+  const sheet = $('sheet');
+
+  if (doorDock) doorDock.hidden = !isDoor;
+  if (furnitureDock) furnitureDock.hidden = !isFurniture;
+  if (constructionDock) constructionDock.hidden = !isConstruction;
+  if (sheet) sheet.classList.toggle('has-dock', isDoor || isFurniture || isConstruction);
+}
+
+export function syncRotateControls() {
+  const bar = $('rotate-controls');
+  if (!bar) return;
+
+  const item = state.selected >= 0 ? state.items[state.selected] : null;
+  const lockedInWall =
+    state.viewMode === 'wall' && (item?.type === 'door' || item?.type === 'window');
+  const canRotate =
+    state.mode === 'rotate' && Boolean(item) && !lockedInWall && getRotateStep(item.type) > 0;
+  bar.hidden = !canRotate;
+}
+
+export function renderLayerPanel() {
+  const list = $('layer-list');
+  if (!list) return;
+  list.innerHTML = '';
+
+  const layers = getAllLayers(getAllConstructionLibraryItems(), state.items);
+  for (const layer of layers) {
+    const row = document.createElement('div');
+    row.className = 'layer-row';
+
+    const label = document.createElement('label');
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.checked = layer.visible;
+    chk.onchange = () => {
+      setLayerVisible(layer.name, chk.checked);
+      draw();
+    };
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = layer.name;
+    label.append(chk, nameSpan);
+
+    const countEl = document.createElement('span');
+    countEl.className = 'layer-count';
+    countEl.textContent = String(layer.count);
+
+    row.append(label, countEl);
+    list.append(row);
+  }
+}
+
+export function syncWallViewBar() {
+  const viewBtn = $('view-mode-btn');
+  if (viewBtn) {
+    const isWall = state.viewMode === 'wall';
+    viewBtn.innerHTML = isWall ? TOOL_ICONS.viewWall : TOOL_ICONS.viewPlan;
+    const label = isWall ? 'Chế độ: Tường' : 'Chế độ: Mặt bằng';
+    viewBtn.title = label;
+    viewBtn.setAttribute('aria-label', label);
+    viewBtn.classList.toggle('active', isWall);
+    viewBtn.setAttribute('aria-pressed', String(isWall));
+  }
+
+  const view3dBtn = $('view-3d-btn');
+  if (view3dBtn) {
+    const is3d = state.viewMode === '3d';
+    view3dBtn.classList.toggle('active', is3d);
+    view3dBtn.setAttribute('aria-pressed', String(is3d));
+  }
+
+  const sheetTitle = $('sheet-title');
+  if (sheetTitle) {
+    if (state.viewMode === '3d') {
+      sheetTitle.innerHTML = 'MẶT BẰNG 3D <span>/ CHỈ XEM</span>';
+    } else if (state.viewMode === 'wall' && state.activeWallView) {
+      const dirLetter = getCardinalDirectionLetter(state.activeWallView.v);
+      sheetTitle.innerHTML = `MẶT ĐỨNG <span>/ HƯỚNG ${dirLetter}</span>`;
+    } else {
+      sheetTitle.innerHTML = 'MẶT BẰNG <span>/ 2D</span>';
+    }
+  }
+
+  // 3D chỉ xem: ẩn toàn bộ nút thao tác / model, thay bằng cột điều hướng Orbit / Pan bên trái
+  const is3dView = state.viewMode === '3d';
+  for (const id of ['edit-tools', 'model-tools']) {
+    const el = $(id);
+    if (el) el.classList.toggle('tool-hidden-3d', is3dView);
+  }
+  syncView3dControls();
+
+  const wallDrawBtn = $('mode-wall');
+  if (wallDrawBtn) wallDrawBtn.hidden = state.viewMode === 'wall';
+  const stairsBtn = $('mode-stairs');
+  if (stairsBtn) {
+    stairsBtn.hidden = !isModelVisibleInView('stairs', state.viewMode, 'stairs');
+  }
+}
+
+/** Đồng bộ cột điều hướng 3D (hiện/ẩn và nút đang chọn). */
+function syncView3dControls() {
+  const panel = $('view3d-controls');
+  if (!panel) return;
+  const is3d = state.viewMode === '3d';
+  panel.hidden = !is3d;
+  const blockTools = $('block-tools');
+  if (blockTools) blockTools.hidden = !is3d;
+  const tool = ['pan', 'bump', 'recess'].includes(state.view3d?.tool) ? state.view3d.tool : 'orbit';
+  for (const [id, key] of [
+    ['view3d-orbit', 'orbit'],
+    ['view3d-pan', 'pan'],
+    ['view3d-bump', 'bump'],
+    ['view3d-recess', 'recess'],
+  ]) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.classList.toggle('active', tool === key);
+    btn.setAttribute('aria-pressed', String(tool === key));
+  }
+  const hideMode = state.view3d?.hideMode || 'walls';
+  for (const [id, key] of [
+    ['view3d-hide-models', 'models'],
+    ['view3d-hide-none', 'none'],
+  ]) {
+    const btn = $(id);
+    if (!btn) continue;
+    btn.classList.toggle('active', hideMode === key);
+    btn.setAttribute('aria-pressed', String(hideMode === key));
+  }
+  if (is3d) $('plan').style.cursor = tool === 'pan' ? 'move' : isBlockTool() ? 'crosshair' : 'grab';
+  syncBlockKeypad();
+}
+
+/** Đồng bộ nút bật / tắt dim trên thanh tiêu đề và ô "Hiện kích thước tường" trong Cài đặt. */
+function syncDimsToggle() {
+  const on = state.settings.showDims !== false;
+  const btn = $('toggle-dims');
+  if (btn) {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? 'Tắt dim (2D & 3D)' : 'Bật dim (2D & 3D)';
+  }
+  const chk = $('dims');
+  if (chk) chk.checked = on;
+  const offCtl = $('dim-offset-controls');
+  if (offCtl) offCtl.hidden = !(state.dimEditMode && state.dimEditWall >= 0);
+  const editBtn = $('dim-edit');
+  if (editBtn) {
+    editBtn.classList.toggle('active', Boolean(state.dimEditMode));
+    editBtn.setAttribute('aria-pressed', String(Boolean(state.dimEditMode)));
+  }
+}
+
+const TIER_NAME = { seg: 'dim đoạn', total: 'dim tổng', single: 'dim' };
+
+/** Hộp thoại xóa dim đang chọn: xóa dim đã chọn / xóa tất cả dim mé tường này / đặt lại chân dim / hủy. */
+export function openDimDeleteDialog() {
+  const idx = state.dimEditWall;
+  const wall = idx >= 0 ? state.items[idx] : null;
+  if (!wall || (wall.type !== 'wall' && wall.type !== 'dimension')) {
+    setNotice('Chọn một dim trước khi xóa.');
+    return;
+  }
+  const modal = $('dim-delete-modal');
+  if (!modal) return;
+  const tier = wall.type === 'dimension' ? 'single' : state.dimEditTier;
+  const one = $('dim-del-one');
+  one.hidden = !tier || tier === 'single';
+  one.textContent = `Xóa ${TIER_NAME[tier] || 'dim'} đã chọn`;
+  $('dim-del-all').textContent = tier === 'single' ? 'Xóa dim này' : 'Xóa tất cả dim mé tường này';
+  $('dim-del-reset').hidden =
+    wall.type === 'dimension' ||
+    (!wall.dimRange?.[state.dimEditSide] && !Number.isFinite(wall.dimStart) && !Number.isFinite(wall.dimEnd));
+  $('dim-delete-desc').textContent = 'Xóa dim nào?';
+  modal.hidden = false;
+  (one.hidden ? $('dim-del-all') : one).focus();
+}
+
+function closeDimDeleteDialog() {
+  const modal = $('dim-delete-modal');
+  if (modal) modal.hidden = true;
+}
+
+/** Áp lựa chọn xóa: 'one' (tầng dim đã chọn), 'all' (cả mé tường), 'reset' (chân dim về mặc định). */
+function applyDimDelete(kind) {
+  closeDimDeleteDialog();
+  const idx = state.dimEditWall;
+  const side = state.dimEditSide;
+  const wall = state.items[idx];
+  if (wall?.type === 'dimension') {
+    state.dimEditWall = -1;
+    commitChange(state.items.filter((_, i) => i !== idx));
+    setNotice('Đã xóa dim.');
+    return;
+  }
+  if (!wall || wall.type !== 'wall') return;
+  let next = { ...wall };
+  if (kind === 'reset') {
+    const range = { ...(wall.dimRange || {}) };
+    delete range[side];
+    next.dimRange = range;
+    const base = getOutwardWallSign(wall, state.items);
+    if (side === (wall.dimFlip ? -base : base)) {
+      delete next.dimStart;
+      delete next.dimEnd;
+    }
+    setNotice('Đã đưa chân dim mé này về vị trí mặc định.');
+  } else {
+    const hide = { ...(wall.dimHide || {}) };
+    const h = { ...(hide[side] || {}) };
+    const tier = state.dimEditTier;
+    if (kind === 'one' && (tier === 'seg' || tier === 'total')) h[tier] = true;
+    else h.all = true;
+    hide[side] = h;
+    next.dimHide = hide;
+    // Mé thêm bị xóa hết dim: bỏ luôn mé thêm
+    const base = getOutwardWallSign(wall, state.items);
+    const main = wall.dimFlip ? -base : base;
+    if (side !== main && (h.all || (h.seg && h.total))) {
+      next.dimExtraSide = false;
+      delete hide[side];
+    }
+    setNotice(kind === 'one' ? `Đã xóa ${TIER_NAME[tier] || 'dim'}.` : 'Đã xóa dim mé tường này.');
+    state.dimEditTier = null;
+  }
+  commitChange(state.items.map((it, i) => (i === idx ? next : it)), { keepSelected: true });
+}
+
+const DIM_OFFSET_STEP = 0.1;
+
+/** Tăng / giảm khoảng cách đường dim tới tường (chiều dài chân dim) của dim đang chọn, từng nấc 0.1 m. */
+export function stepDimOffset(dir) {
+  const idx = state.dimEditWall;
+  const item = idx >= 0 ? state.items[idx] : null;
+  if (!item) {
+    setNotice('Chọn một dim trước khi chỉnh chân dim.');
+    return;
+  }
+  const step = DIM_OFFSET_STEP * (dir > 0 ? 1 : -1);
+  let next;
+  if (item.type === 'dimension') {
+    const gm = getFreeDimGeometry(item);
+    const far = gm.side > 0 ? Math.max(gm.o1, gm.o2) : Math.min(gm.o1, gm.o2);
+    const dist = Math.max(0.1, Math.round((Math.abs(gm.lc - far) + step) * 1000) / 1000);
+    next = { ...item, dx: gm.ux, dy: gm.uy, lc: far + gm.side * dist };
+  } else if (item.type === 'wall') {
+    const side = state.dimEditSide;
+    const cur = item.dimOffsetAdj?.[side] ?? 0;
+    next = { ...item, dimOffsetAdj: { ...(item.dimOffsetAdj || {}), [side]: Math.max(-0.2, Math.round((cur + step) * 1000) / 1000) } };
+  } else return;
+  commitChange(state.items.map((it, i) => (i === idx ? next : it)), { keepSelected: true });
+  setNotice(dir > 0 ? 'Đã kéo dài chân dim.' : 'Đã rút ngắn chân dim.');
+}
+
+/** Bật / tắt chế độ Sửa dim (mặt bằng 2D): chọn dim, Tab đảo bên, kéo chân dim tới vị trí khác. */
+export function toggleDimEdit() {
+  const on = !state.dimEditMode;
+  if (on) {
+    if (state.viewMode !== 'plan') setViewMode('plan');
+    setMode('select');
+    if (state.settings.showDims === false) toggleDims();
+  }
+  state.dimEditMode = on;
+  state.dimEditWall = -1;
+  state.dimDraft = null;
+  state.dimSnap = null;
+  state.dimDrag = null;
+  syncDimsToggle();
+  setNotice(
+    on
+      ? 'Sửa dim: click vào dim để chọn (Tab đảo bên, kéo chân dim, Delete xóa) — hoặc click 2 điểm để thêm dim mới. Esc để thoát.'
+      : 'Đã thoát chế độ Sửa dim.'
+  );
+  draw();
+}
+
+/** Bật / tắt dim cho mọi chế độ xem (mặt bằng, mặt đứng, 3D) — dùng chung cài đặt "Hiện kích thước tường". */
+export function toggleDims() {
+  state.settings = { ...state.settings, showDims: state.settings.showDims === false };
+  saveSettings(state.settings);
+  syncDimsToggle();
+  setNotice(state.settings.showDims ? 'Đã bật dim.' : 'Đã tắt dim.');
+  draw();
+}
+
+/**
+ * Chế độ ẩn khi xoay 3D: 'walls' (mặc định — chỉ làm mờ tường phía trước), 'models' (làm mờ cả model
+ * phía trước như tường), 'none' (không ẩn gì). Bấm lại nút đang bật để về mặc định.
+ */
+export function setView3dHideMode(mode) {
+  const current = state.view3d.hideMode || 'walls';
+  state.view3d.hideMode = mode === current ? 'walls' : mode;
+  syncView3dControls();
+  setNotice(
+    state.view3d.hideMode === 'models'
+      ? 'Tự ẩn model phía trước khi xoay (giống tường).'
+      : state.view3d.hideMode === 'none'
+        ? 'Không ẩn gì khi xoay: hiện đầy đủ tường và model.'
+        : 'Mặc định: chỉ làm mờ tường phía trước khi xoay.'
+  );
+  draw();
+}
+
+/** Chọn công cụ điều hướng 3D: 'orbit' (kéo để xoay) hoặc 'pan' (kéo để dời khung nhìn). */
+export function setView3dTool(tool) {
+  const isBlock = tool === 'bump' || tool === 'recess';
+  // Bấm lại nút khối đang bật thì về Orbit
+  const next = isBlock && state.view3d.tool === tool ? 'orbit' : isBlock || tool === 'pan' ? tool : 'orbit';
+  state.view3d.tool = next;
+  if (next === 'bump' || next === 'recess') state.selected = -1;
+  resetBlockDraft();
+  syncView3dControls();
+  setNotice(
+    next === 'pan'
+      ? 'Pan: kéo để dời khung nhìn 3D (giữ Shift để tạm xoay).'
+      : next === 'bump'
+        ? 'Khối lồi: click điểm đầu trên mặt tường (chuột phải kéo để dời khung nhìn).'
+        : next === 'recess'
+          ? 'Khối lõm: click điểm đầu trên mặt tường (chuột phải kéo để dời khung nhìn).'
+          : 'Orbit: kéo để xoay góc nhìn 3D (giữ Shift để tạm dời).'
+  );
+  draw();
+}
+
+/** Đặt lại góc nhìn 3D mặc định (giữ nguyên công cụ đang chọn) và căn vừa khung. */
+export function resetView3d() {
+  state.view3d = { ...VIEW3D_DEFAULT, tool: state.view3d?.tool || 'orbit', hideMode: state.view3d?.hideMode || 'walls' };
+  fitToView();
+}
+
+/** Dựng lại nội dung dock Cửa & Nội thất theo phân loại trong tab Model 2D và chế độ xem hiện tại. */
+export function rebuildToolDocks() {
+  const catalog = getAllCatalogModels(getAllConstructionLibraryItems());
+
+  // 1. Dock Cửa
+  const doorDock = $('door-dock');
+  if (doorDock) {
+    doorDock.innerHTML = '';
+    const doorCat = document.createElement('div');
+    doorCat.className = 'furniture-cat';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Danh mục Cửa';
+    doorCat.append(heading);
+
+    const doorModels = catalog.filter(
+      (m) => m.group === 'door' && isModelVisibleInView(m.key, state.viewMode, 'door')
+    );
+    for (const model of doorModels) {
+      const btn = createButton(doorCat, model.label, () => setMode(model.key), `mode-${model.key}`);
+      btn.classList.toggle('active', state.mode === model.key);
+    }
+    doorDock.append(doorCat);
+  }
+
+  // 2. Dock Nội thất (3 phòng)
+  const furnitureDock = $('furniture-dock');
+  if (furnitureDock) {
+    furnitureDock.innerHTML = '';
+    for (const category of FURNITURE_CATEGORIES) {
+      const catModels = catalog.filter(
+        (m) => m.group === category.id && isModelVisibleInView(m.key, state.viewMode, category.id)
+      );
+      if (!catModels.length) continue;
+
+      const col = document.createElement('div');
+      col.className = 'furniture-cat';
+      const heading = document.createElement('h3');
+      heading.textContent = category.label;
+      col.append(heading);
+
+      for (const model of catModels) {
+        const btn = createButton(col, model.label, () => setMode(model.key), `mode-${model.key}`);
+        btn.classList.toggle('active', state.mode === model.key);
+      }
+      furnitureDock.append(col);
+    }
+  }
+
+  // 3. Dock Xây dựng
+  refreshConstructionDockSelection();
+  syncWallViewBar();
+}
+
+/** Chuyển đổi giữa chế độ Mặt bằng (`plan`) và chế độ Tường (`wall`). */
+export function setViewMode(nextViewMode) {
+  state.viewMode = nextViewMode;
+  if (nextViewMode !== 'plan') {
+    state.dimEditMode = false;
+    state.dimEditWall = -1;
+  }
+  // Rời 3D: bỏ khung khối tường đang vẽ, công cụ khối về Orbit
+  if (nextViewMode !== '3d' && (state.view3d?.tool === 'bump' || state.view3d?.tool === 'recess')) {
+    state.view3d.tool = 'orbit';
+  }
+  state.blockDraft = null;
+  state.selected = -1;
+  state.start = undefined;
+  state.lockedDir = null;
+  state.moveDrag = null;
+
+  if (nextViewMode === 'plan' || nextViewMode === '3d') {
+    state.activeWallIndex = -1;
+    state.activeWallView = null;
+    state.hoveredWallFace = null;
+  } else {
+    state.standingPoint = state.standingPoint || getDefaultStandingPoint(state.items);
+    if (state.activeWallIndex >= 0 && state.items[state.activeWallIndex]?.type !== 'wall') {
+      state.activeWallIndex = -1;
+      state.activeWallView = null;
+    }
+  }
+
+  rebuildToolDocks();
+  setMode('select');
+  fitToView();
+}
+
+/** Chuyển sang chế độ thao tác mới và cập nhật trạng thái thanh công cụ + dock cạnh phải. */
+export function setMode(nextMode) {
+  if (state.mode !== nextMode) {
+    state.sizeFieldCleared = false;
+    state.columnMode = false;
+    state.freehandMode = false;
+    state.dimEditMode = false;
+    state.dimEditWall = -1;
+    state.start = undefined;
+    state.lockedDir = null;
+    state.hasTypedSize = false;
+    state.moveDrag = null;
+  }
+  state.mode = nextMode;
+  state.hover = undefined;
+
+  const cfg =
+    nextMode === 'select' || nextMode === 'move' || nextMode === 'rotate' || nextMode === 'wall'
+      ? null
+      : getModelConfig(nextMode);
+  const dockType = cfg ? getDockForGroup(cfg.group) : null;
+
+  if (dockType === 'door') lastDoorMode = nextMode;
+  if (dockType === 'furniture') lastFurnitureMode = nextMode;
+  if (dockType === 'construction') lastConstructionMode = nextMode;
+
+  $('plan').style.cursor = state.viewMode === '3d' ? 'grab' : getCursorForMode(nextMode);
+
+  for (const key of ['select', 'move', 'rotate', 'wall', 'stairs']) {
+    const btn = $(`mode-${key}`);
+    if (!btn) continue;
+    btn.classList.toggle('active', key === nextMode);
+    btn.setAttribute('aria-pressed', String(key === nextMode));
+  }
+
+  const doorBtn = $('menu-door-btn');
+  if (doorBtn) {
+    const isDoor = dockType === 'door';
+    doorBtn.classList.toggle('active', isDoor);
+    const doorTitle = isDoor ? `Cửa: ${getModeDisplayName(nextMode)}` : 'Cửa';
+    doorBtn.title = doorTitle;
+    doorBtn.setAttribute('aria-label', doorTitle);
+  }
+
+  const furnBtn = $('menu-furniture-btn');
+  if (furnBtn) {
+    const isFurn = dockType === 'furniture';
+    furnBtn.classList.toggle('active', isFurn);
+    const furnTitle = isFurn ? `Nội thất: ${getModeDisplayName(nextMode)}` : 'Nội thất';
+    furnBtn.title = furnTitle;
+    furnBtn.setAttribute('aria-label', furnTitle);
+  }
+
+  const conBtn = $('menu-construction-btn');
+  if (conBtn) {
+    const isCon = dockType === 'construction';
+    conBtn.classList.toggle('active', isCon);
+    const conTitle = isCon ? `Xây dựng: ${getModeDisplayName(nextMode)}` : 'Xây dựng';
+    conBtn.title = conTitle;
+    conBtn.setAttribute('aria-label', conTitle);
+  }
+
+  rebuildToolDocks();
+  syncDockPanels(nextMode);
+  syncRotateControls();
+  syncWallViewBar();
+  syncSizeInputForMode(nextMode);
+  setNotice(getModeHint(nextMode));
+  draw();
+}
+
+/** Xoay đối tượng đang chọn quanh điểm xoay (1 trong 5 điểm) theo chiều trái (-1) hoặc phải (+1). */
+export function rotateSelectedBy(directionSign) {
+  const index = state.selected;
+  if (index < 0) return;
+
+  const item = state.items[index];
+  if (state.viewMode === 'wall' && (item.type === 'door' || item.type === 'window')) {
+    setNotice('Cửa đi / cửa sổ đã khóa xoay ở chế độ mặt đứng.');
+    return;
+  }
+  const step = getRotateStep(item.type);
+  if (step === 0) {
+    setNotice('Tường không hỗ trợ xoay (0°).');
+    return;
+  }
+
+  const pivots = getSymbolRotatePivots(item);
+  const pivot = pivots[state.rotatePivotIndex] ?? pivots[4] ?? [item.x, item.y];
+  const rotated = rotateItemAroundPivot(item, pivot, directionSign * step);
+
+  const updated = state.items.map((entry, i) => (i === index ? rotated : entry));
+  commitChange(updated, { keepSelected: true });
+  const name = (MODES[item.type] || item.label || 'đối tượng').toLowerCase();
+  setNotice(`Đã xoay ${name} ${directionSign > 0 ? 'phải' : 'trái'} ${step}°.`);
+}
+
+/** Xóa đối tượng đang được chọn. */
+export function removeSelected() {
+  // Chế độ Sửa dim: nút / phím Xóa dùng để xóa dim đang chọn
+  if (state.dimEditMode) {
+    openDimDeleteDialog();
+    return;
+  }
+  if (state.selected < 0) return;
+  commitChange(state.items.filter((_, i) => i !== state.selected));
+}
+
+function syncToolbarButtons() {
+  const is3d = state.viewMode === '3d';
+  $('undo').disabled = !canUndo();
+  $('redo').disabled = !canRedo();
+  $('delete').disabled = state.dimEditMode ? state.dimEditWall < 0 : state.selected < 0;
+  syncRotateControls();
+  syncWallViewBar();
+  if (!is3d && state.mode === 'move') {
+    syncSizeInputForMode('move');
+  }
+}
+
+function activateDockButton(dockType, lastMode, fallback) {
+  const visible = getVisibleModelsForDock(dockType);
+  if (!visible.length) {
+    setNotice('Không có model nào khả dụng ở chế độ hiện tại.');
+    return;
+  }
+  if (visible.length === 1) {
+    setMode(visible[0].key);
+    return;
+  }
+  const target = visible.some((m) => m.key === lastMode) ? lastMode : visible[0]?.key || fallback;
+  setMode(target);
+}
+
+const RAIL_GAP = 8;
+
+/**
+ * Bố trí hai cột nút nổi trong khung vẽ:
+ * - Trái: cột Chọn / Di chuyển / Xoay (hoặc điều hướng 3D) căn giữa chiều cao; nếu bảng mũi tên khóa hướng
+ *   (góc dưới trái) cao tới mức chạm vào thì dồn cột lên ngay phía trên bảng.
+ * - Phải: khi bàn phím số hiện (góc dưới phải), cột nút model xoay ngang thành thanh nằm ngay trên bàn phím;
+ *   khi không vẽ thì về cột dọc căn giữa chiều cao.
+ */
+function layoutSideRails() {
+  const leftRail = document.querySelector('.left-rail');
+  if (leftRail) {
+    const railH = leftRail.clientHeight;
+    const viewH = $('view-tools')?.offsetHeight || 0;
+    const dirs = $('draw-directions-panel');
+    const dirsH = dirs && !dirs.hidden ? dirs.offsetHeight : 0;
+    for (const id of ['edit-tools', 'view3d-controls']) {
+      const el = $(id);
+      if (!el || !el.offsetHeight) continue;
+      const h = el.offsetHeight;
+      let top = (railH - h) / 2;
+      if (dirsH) top = Math.min(top, railH - dirsH - RAIL_GAP - h);
+      top = Math.max(top, viewH + RAIL_GAP);
+      el.style.marginTop = `${Math.round(top - viewH - RAIL_GAP)}px`;
+    }
+  }
+
+  const rightRail = document.querySelector('.right-rail');
+  // Cột phải: nút model (2D) hoặc nút vẽ khối tường (3D) — cột nào đang hiện
+  const modelTools = ['model-tools', 'block-tools'].map($).find((el) => el && el.offsetHeight && !el.hidden);
+  if (rightRail && modelTools) {
+    const keypad = $('draw-keypad-panel');
+    const horizontal = Boolean(keypad && !keypad.hidden);
+    modelTools.classList.toggle('horizontal', horizontal);
+    modelTools.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+    if (horizontal) {
+      modelTools.style.marginTop = '';
+    } else {
+      const minimap = $('elevation-minimap');
+      const above = minimap && !minimap.hidden ? minimap.offsetHeight + RAIL_GAP : 0;
+      const top = Math.max(above, (rightRail.clientHeight - modelTools.offsetHeight) / 2);
+      modelTools.style.marginTop = `${Math.round(top - above)}px`;
+    }
+  }
+}
+
+/** Theo dõi bảng hiện / ẩn và khung đổi kích thước để bố trí lại hai cột nút. */
+function watchSideRails() {
+  const sheet = $('sheet');
+  if (!sheet) return;
+  let queued = false;
+  const schedule = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      layoutSideRails();
+    });
+  };
+  new MutationObserver(schedule).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(sheet);
+  window.addEventListener('resize', schedule);
+  onSync(schedule);
+  schedule();
+}
+
+/** Khởi tạo thanh công cụ 2 phần, nút chuyển Mặt bằng/Tường và các dock cạnh phải. */
+export function initToolbar() {
+  // Cột trái, trên cùng: nút 3D / 2D, tiếp theo là chế độ Mặt bằng / Tường (xếp dọc)
+  const viewGroup = $('view-tools');
+  createIconButton(
+    viewGroup,
+    TOOL_ICONS.view3d,
+    'Chuyển 3D / 2D',
+    () => setViewMode(state.viewMode === '3d' ? 'plan' : '3d'),
+    'view-3d-btn'
+  );
+  createIconButton(
+    viewGroup,
+    TOOL_ICONS.viewPlan,
+    'Chế độ: Mặt bằng / Tường',
+    () => setViewMode(state.viewMode === 'wall' ? 'plan' : 'wall'),
+    'view-mode-btn'
+  );
+
+  // Cột trái (2D): Chọn / Di chuyển / Xoay — xếp dọc như cột điều hướng 3D
+  const editGroup = $('edit-tools');
+  createIconButton(editGroup, TOOL_ICONS.select, 'Chọn', () => setMode('select'), 'mode-select');
+  createIconButton(editGroup, TOOL_ICONS.move, 'Di chuyển', () => setMode('move'), 'mode-move');
+  createIconButton(editGroup, TOOL_ICONS.rotate, 'Xoay', () => setMode('rotate'), 'mode-rotate');
+
+  // Dòng dưới cùng bên trái: Xóa / Hoàn tác / Làm lại
+  const historyGroup = $('history-tools');
+  createIconButton(historyGroup, TOOL_ICONS.delete, 'Xóa', removeSelected, 'delete');
+  createIconButton(historyGroup, TOOL_ICONS.undo, 'Hoàn tác', undo, 'undo');
+  createIconButton(historyGroup, TOOL_ICONS.redo, 'Làm lại', redo, 'redo');
+  createIconButton(historyGroup, TOOL_ICONS.dims, 'Bật / tắt dim (2D & 3D)', toggleDims, 'toggle-dims');
+  createIconButton(
+    historyGroup,
+    TOOL_ICONS.dimEdit,
+    'Sửa dim: click chọn dim — Tab đảo bên tường, kéo chân dim để đổi vị trí (Delete: về mặc định)',
+    toggleDimEdit,
+    'dim-edit'
+  );
+
+  // Cột phải: nút model (Tường, Cửa, Cầu thang, Nội thất, Xây dựng) xếp dọc
+  const drawGroup = $('model-tools');
+  createIconButton(drawGroup, TOOL_ICONS.wall, 'Tường', () => setMode('wall'), 'mode-wall');
+  createIconButton(
+    drawGroup,
+    TOOL_ICONS.door,
+    'Cửa',
+    () => activateDockButton('door', lastDoorMode, 'door'),
+    'menu-door-btn'
+  );
+  createIconButton(drawGroup, TOOL_ICONS.stairs, 'Cầu thang', () => setMode('stairs'), 'mode-stairs');
+  createIconButton(
+    drawGroup,
+    TOOL_ICONS.furniture,
+    'Nội thất',
+    () => activateDockButton('furniture', lastFurnitureMode, 'table'),
+    'menu-furniture-btn'
+  );
+  createIconButton(
+    drawGroup,
+    TOOL_ICONS.construction,
+    'Xây dựng',
+    () => activateDockButton('construction', lastConstructionMode, getFirstConstructionMode()),
+    'menu-construction-btn'
+  );
+
+
+  initConstructionDock(setMode);
+  rebuildToolDocks();
+
+  // Nút Tab cho cảm ứng: phát phím Tab như bàn phím
+  const touchTab = $('touch-tab');
+  const syncTouchTab = () => {
+    const on = isTouchUI();
+    if (touchTab) touchTab.hidden = !on;
+    $('sheet')?.classList.toggle('touch-ui', on);
+  };
+  syncTouchTab();
+  onTouchUI(syncTouchTab);
+  if (touchTab) {
+    touchTab.onclick = () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));
+    };
+  }
+
+  $('dim-offset-minus').onclick = () => stepDimOffset(-1);
+  $('dim-offset-plus').onclick = () => stepDimOffset(1);
+
+  $('dim-del-one').onclick = () => applyDimDelete('one');
+  $('dim-del-all').onclick = () => applyDimDelete('all');
+  $('dim-del-reset').onclick = () => applyDimDelete('reset');
+  $('dim-del-cancel').onclick = closeDimDeleteDialog;
+
+  $('view3d-orbit').onclick = () => setView3dTool('orbit');
+  $('view3d-pan').onclick = () => setView3dTool('pan');
+  $('view3d-bump').onclick = () => setView3dTool('bump');
+  $('view3d-recess').onclick = () => setView3dTool('recess');
+  $('view3d-reset').onclick = resetView3d;
+  $('view3d-hide-models').onclick = () => setView3dHideMode('models');
+  $('view3d-hide-none').onclick = () => setView3dHideMode('none');
+
+  $('rotate-left').onclick = () => rotateSelectedBy(-1);
+  $('rotate-right').onclick = () => rotateSelectedBy(1);
+
+  $('wall-move-keep-length').onclick = () => {
+    state.wallMoveMode = 'keep_length';
+    syncWallMoveControls();
+    setNotice('Di chuyển tường: giữ nguyên kích thước tường cũ, góc nối tự điều chỉnh.');
+  };
+  $('wall-move-keep-angle').onclick = () => {
+    state.wallMoveMode = 'keep_angle';
+    syncWallMoveControls();
+    setNotice('Di chuyển tường: giữ nguyên góc tường nối, chiều dài tường tự co kéo.');
+  };
+
+  const pickBtn = $('pick-another-wall');
+  if (pickBtn) {
+    pickBtn.onclick = () => {
+      state.activeWallIndex = -1;
+      state.activeWallView = null;
+      state.hoveredWallFace = null;
+      state.selected = -1;
+      setMode('select');
+      fitToView();
+    };
+  }
+  const backBtn = $('back-to-plan');
+  if (backBtn) backBtn.onclick = () => setViewMode('plan');
+
+  // Tab "Layer" ở góc dưới bên phải: bật / tắt bảng phụ Layer (kiểu tab khay của SketchUp)
+  const setLayerPanelOpen = (open) => {
+    const panel = $('layer-panel');
+    const tab = $('layer-tab');
+    if (!panel) return;
+    panel.hidden = !open;
+    if (tab) {
+      tab.classList.toggle('active', open);
+      tab.setAttribute('aria-expanded', String(open));
+    }
+    if (open) renderLayerPanel();
+  };
+  const layerTab = $('layer-tab');
+  if (layerTab) layerTab.onclick = () => setLayerPanelOpen($('layer-panel')?.hidden ?? false);
+  const layerCloseBtn = $('layer-panel-close');
+  if (layerCloseBtn) layerCloseBtn.onclick = () => setLayerPanelOpen(false);
+  const moveGroupToggle = $('move-group-toggle');
+  if (moveGroupToggle) {
+    moveGroupToggle.checked = state.moveGroupMode;
+    moveGroupToggle.onchange = () => {
+      state.moveGroupMode = moveGroupToggle.checked;
+      setNotice(
+        state.moveGroupMode
+          ? 'Đã bật di chuyển cả Group theo Layer.'
+          : 'Đã chuyển về di chuyển từng đối tượng riêng.'
+      );
+    };
+  }
+
+  watchSideRails();
+
+  onModelCatalogChange(() => {
+    rebuildToolDocks();
+    renderLayerPanel();
+  });
+  syncDimsToggle();
+  onSync(() => {
+    syncToolbarButtons();
+    syncDimsToggle();
+    if (!$('layer-panel')?.hidden) renderLayerPanel();
+  });
+}

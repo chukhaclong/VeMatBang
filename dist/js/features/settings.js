@@ -1,0 +1,546 @@
+/**
+ * Quản lý hộp thoại Cài đặt 4 tab (Đơn Vị, Tường, Dimension, Model 2D) và lưu trữ localStorage.
+ */
+
+import { $ } from '../core/dom.js';
+import { parseDxfModel } from '../core/dxfImport.js';
+import { parseDaeText, parseObjText, parseSkpBuffer } from '../core/skpImport.js';
+import {
+  addCustomModel,
+  getAllCatalogModels,
+  isCustomModelKey,
+  MODEL_GROUPS,
+  removeCustomModel,
+  updateModelConfig,
+} from '../core/modelCatalog.js';
+import { setCoords, setNotice, state, sync } from '../core/state.js';
+import { saveSettings } from '../core/storage.js';
+import { formatNumber, metersToUnit, unitToMeters } from '../core/units.js';
+import { draw, drawElevationOpening, renderItem } from '../canvas/renderer.js';
+import { getAllConstructionLibraryItems } from './constructionLibrary.js';
+import { syncSizeInputForMode } from './wallBuilder.js';
+
+let catalogChangeHandler = null;
+
+async function readImportedModelFile(file) {
+  const name = file.name || 'Model';
+  const ext = name.split('.').pop()?.toLowerCase();
+  if (ext === 'skp') {
+    return parseSkpBuffer(await file.arrayBuffer(), name);
+  }
+  if (ext === 'obj') {
+    return parseObjText(await file.text(), name);
+  }
+  if (ext === 'dae') {
+    return parseDaeText(await file.text(), name);
+  }
+  const dxf = parseDxfModel(await file.text(), name);
+  return {
+    label: dxf.label,
+    w: dxf.w,
+    h: dxf.h,
+    c: dxf.c,
+    planDxf: dxf,
+    wallDxf: dxf,
+  };
+}
+let activeModelSubTab = 'door';
+
+const MODEL_SUBTAB_GROUPS = {
+  door: ['door'],
+  furniture: ['living', 'kitchen', 'bedroom'],
+  construction: ['panel_board', 'outlet', 'plumbing', 'other_detail'],
+  other: ['stairs'],
+};
+
+export function onModelCatalogChange(fn) {
+  catalogChangeHandler = fn;
+}
+
+function syncUnitDependentFields() {
+  const { unit, gridSpacing, wallThickness, wallHeight, dimOffset } = state.settings;
+
+  const gridLabel = $('grid-spacing-label');
+  const gridInput = $('grid-spacing');
+  if (gridLabel) gridLabel.textContent = `Khoảng cách lưới (${unit})`;
+  if (gridInput) gridInput.value = String(Number(metersToUnit(gridSpacing ?? 0.25, unit).toFixed(4)));
+
+  const thicknessLabel = $('wall-thickness-label');
+  const thicknessInput = $('wall-thickness');
+  if (thicknessLabel) thicknessLabel.textContent = `Độ dày mặc định (${unit})`;
+  if (thicknessInput) thicknessInput.value = String(Number(metersToUnit(wallThickness, unit).toFixed(4)));
+
+  const heightLabel = $('wall-height-label');
+  const heightInput = $('wall-height');
+  if (heightLabel) heightLabel.textContent = `Chiều cao tường mặc định (${unit})`;
+  if (heightInput) heightInput.value = String(Number(metersToUnit(wallHeight, unit).toFixed(4)));
+
+  const offsetLabel = $('dim-offset-label');
+  const offsetInput = $('dim-offset');
+  if (offsetLabel) offsetLabel.textContent = `Khoảng hở chân dim (${unit})`;
+  if (offsetInput) offsetInput.value = String(Number(metersToUnit(dimOffset, unit).toFixed(4)));
+}
+
+function drawDxfPreview(ctx, dxf, w, h) {
+  if (!dxf?.shapes) return;
+  ctx.save();
+  ctx.strokeStyle = '#25423b';
+  ctx.lineWidth = Math.max(0.02, 1.2 / 30);
+  for (const [x1, y1, x2, y2] of dxf.shapes.lines || []) {
+    ctx.beginPath();
+    ctx.moveTo(x1 * w, y1 * h);
+    ctx.lineTo(x2 * w, y2 * h);
+    ctx.stroke();
+  }
+  for (const pts of dxf.shapes.polylines || []) {
+    if (pts.length < 2) continue;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * w, pts[i][1] * h);
+    ctx.stroke();
+  }
+  for (const [cx, cy, rx, ry] of dxf.shapes.circles || []) {
+    ctx.beginPath();
+    ctx.arc(cx * w, cy * h, Math.max(0.02, ((rx + ry) / 2) * Math.min(w, h)), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawMiniModelPreview(canvas, model, modeView = 'plan') {
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+
+  const cw = canvas.width;
+  const ch = canvas.height;
+  ctx.clearRect?.(0, 0, cw, ch);
+
+  const w = model.w || 0.4;
+  const h = modeView === 'wall' ? model.c || model.h || 0.4 : model.h || 0.4;
+  const scale = Math.min((cw - 10) / Math.max(w, 0.1), (ch - 10) / Math.max(h, 0.1));
+  const top = modeView === 'plan' && model.key === 'window' ? -h / 2 : 0;
+
+  ctx.save();
+  ctx.translate(cw / 2 - (w * scale) / 2, ch / 2 - ((top + h / 2) * scale));
+  ctx.scale(scale, scale);
+
+  const dxf = modeView === 'wall' ? model.wallDxf : model.planDxf;
+  if (dxf?.shapes) {
+    drawDxfPreview(ctx, dxf, w, h);
+    ctx.restore();
+    return;
+  }
+
+  if (modeView === 'wall' && (model.key === 'door' || model.key === 'window')) {
+    drawElevationOpening(ctx, { type: model.key, x: 0, y: 0, w, h }, scale, false);
+    ctx.restore();
+    return;
+  }
+
+  const previewItem =
+    model.key.startsWith('con:') || isCustomModelKey(model.key) || modeView === 'wall'
+      ? { type: 'construction', category: model.group, label: model.label, code: model.label.slice(0, 3), x: 0, y: 0, angle: 0, w, h }
+      : { type: model.key, x: 0, y: 0, angle: 0, w, h };
+
+  renderItem(ctx, previewItem, scale, false, []);
+  ctx.restore();
+}
+
+function buildViewCell(model, viewKey) {
+  const td = document.createElement('td');
+  const wrap = document.createElement('div');
+  wrap.className = 'model-cell-view';
+
+  const enabled = viewKey === 'plan' ? model.planEnabled : model.wallEnabled;
+  const preview = document.createElement('canvas');
+  preview.className = 'model-preview-canvas';
+  preview.width = 44;
+  preview.height = 36;
+  preview.style.opacity = enabled ? '1' : '0.35';
+  preview.style.cursor = 'pointer';
+  preview.title = enabled
+    ? 'Đang bật (nhấn để tắt/bật hiển thị)'
+    : 'Đang tắt (nhấn để bật hiển thị)';
+  if (enabled || model.planDxf || model.wallDxf) {
+    drawMiniModelPreview(preview, model, viewKey);
+  }
+  preview.onclick = () => {
+    const nextEnabled = !(viewKey === 'plan' ? model.planEnabled : model.wallEnabled);
+    updateModelConfig(
+      model.key,
+      viewKey === 'plan' ? { planEnabled: nextEnabled } : { wallEnabled: nextEnabled }
+    );
+    renderModelCatalogTable();
+    catalogChangeHandler?.();
+    if (!state.hasTypedSize) syncSizeInputForMode(state.mode);
+  };
+
+  const uploadLabel = document.createElement('label');
+  uploadLabel.className = 'model-dxf-upload';
+  uploadLabel.textContent = '.skp/.dxf';
+  uploadLabel.title = `Nhập file .skp / .dxf cho ${viewKey === 'plan' ? 'Mặt bằng' : 'Mặt đứng'}`;
+  const fileInput = document.createElement('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.skp,.dxf,.obj,.dae';
+  fileInput.hidden = true;
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      const imported = await readImportedModelFile(file);
+      const is3dFile = /\.(skp|obj|dae)$/i.test(file.name);
+      updateModelConfig(
+        model.key,
+        is3dFile
+          ? {
+              w: imported.w,
+              h: imported.h,
+              c: imported.c,
+              planDxf: imported.planDxf,
+              wallDxf: imported.wallDxf,
+              planEnabled: true,
+              wallEnabled: true,
+            }
+          : viewKey === 'plan'
+            ? { planDxf: imported.planDxf, planEnabled: true }
+            : { wallDxf: imported.wallDxf, wallEnabled: true }
+      );
+      renderModelCatalogTable();
+      catalogChangeHandler?.();
+      draw();
+      setNotice(
+        is3dFile
+          ? `Đã nhập model 3D "${file.name}" và tự chiếu Top + Mặt đứng cho ${model.label}.`
+          : `Đã gắn model .DXF cho ${model.label} (${viewKey === 'plan' ? 'Mặt bằng' : 'Mặt đứng'}).`
+      );
+    } catch (err) {
+      setNotice(err.message);
+    }
+  };
+  uploadLabel.append(fileInput);
+
+  wrap.append(preview, uploadLabel);
+  td.append(wrap);
+  return td;
+}
+
+export function renderModelCatalogTable() {
+  const container = $('model-catalog-list');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const models = getAllCatalogModels(getAllConstructionLibraryItems());
+  const allowedGroups = MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['door'];
+  const unit = state.settings.unit;
+
+  for (const grpId of allowedGroups) {
+    const grpMeta = MODEL_GROUPS.find((g) => g.id === grpId);
+    const grpModels = models.filter((m) => m.group === grpId);
+    if (!grpModels.length && allowedGroups.length > 1) continue;
+
+    const section = document.createElement('div');
+    section.className = 'model-group-section';
+
+    const title = document.createElement('h4');
+    title.className = 'model-group-title';
+    title.textContent = grpMeta?.label || grpId;
+    section.append(title);
+
+    const table = document.createElement('table');
+    table.className = 'model-catalog-table';
+    table.innerHTML = `<thead><tr><th>Tên</th><th>Model mặt bằng</th><th>Model mặt đứng</th><th>D × R × C (${unit})</th><th>Layer</th></tr></thead>`;
+    const tbody = document.createElement('tbody');
+
+    for (const model of grpModels) {
+      const tr = document.createElement('tr');
+
+      const nameTd = document.createElement('td');
+      const nameStrong = document.createElement('strong');
+      nameStrong.textContent = model.label;
+      nameTd.append(nameStrong);
+      if (isCustomModelKey(model.key)) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'model-dxf-upload';
+        delBtn.style.marginLeft = '6px';
+        delBtn.textContent = '×';
+        delBtn.title = 'Xóa model DXF';
+        delBtn.onclick = () => {
+          removeCustomModel(model.key);
+          renderModelCatalogTable();
+          catalogChangeHandler?.();
+        };
+        nameTd.append(delBtn);
+      }
+
+      const planTd = buildViewCell(model, 'plan');
+      const wallTd = buildViewCell(model, 'wall');
+
+      const drcTd = document.createElement('td');
+      const drcWrap = document.createElement('div');
+      drcWrap.className = 'model-drc-inputs';
+      const makeDimInput = (field, valMeters, titleText) => {
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.step = 'any';
+        inp.min = '0.01';
+        inp.title = titleText;
+        inp.value = String(Number(metersToUnit(valMeters, unit).toFixed(3)));
+        inp.onchange = () => {
+          const meters = unitToMeters(Number(inp.value), state.settings.unit);
+          if (Number.isFinite(meters) && meters >= 0.01) {
+            updateModelConfig(model.key, { [field]: meters });
+            catalogChangeHandler?.();
+            if (state.mode === model.key && !state.hasTypedSize) {
+              syncSizeInputForMode(model.key);
+            }
+          } else {
+            inp.value = String(Number(metersToUnit(valMeters, unit).toFixed(3)));
+          }
+        };
+        return inp;
+      };
+      drcWrap.append(
+        makeDimInput('w', model.w || 0.4, `Dài (${unit})`),
+        makeDimInput('h', model.h || 0.4, `Rộng (${unit})`),
+        makeDimInput('c', model.c || 0.8, `Cao (${unit})`)
+      );
+      drcTd.append(drcWrap);
+
+      const layerTd = document.createElement('td');
+      const layerInput = document.createElement('input');
+      layerInput.type = 'text';
+      layerInput.className = 'model-layer-input';
+      layerInput.value = model.layer || '';
+      layerInput.title = 'Tên Layer / Group dùng cho bật tắt hiển thị và di chuyển nhóm';
+      layerInput.onchange = () => {
+        const nextLayer = layerInput.value.trim() || model.layer;
+        layerInput.value = nextLayer;
+        updateModelConfig(model.key, { layer: nextLayer });
+        catalogChangeHandler?.();
+        draw();
+      };
+      layerTd.append(layerInput);
+
+      tr.append(nameTd, planTd, wallTd, drcTd, layerTd);
+      tbody.append(tr);
+    }
+
+    table.append(tbody);
+    section.append(table);
+    container.append(section);
+  }
+}
+
+function applySettingsToDom() {
+  const s = state.settings;
+  const showGridEl = $('show-grid');
+  if (showGridEl) showGridEl.checked = s.showGrid !== false;
+  $('dims').checked = s.showDims;
+  $('show-unit').checked = s.showUnit;
+  $('snap').checked = s.gridSnap;
+  $('object-snap').checked = s.objectSnap;
+  $('unit').value = s.unit;
+  $('decimals').value = String(s.decimals);
+
+  $('wall-hatch').value = s.wallHatch;
+  $('dim-endpoint').value = s.dimEndpoint;
+  $('dim-align-line').checked = s.dimAlignToLine;
+  $('dim-text-pos').value = s.dimTextPos;
+  $('dim-color').value = s.dimColor;
+  $('dim-color-2').value = s.dimColor2 || '#2563eb';
+  $('dim-font-size').value = String(s.dimFontSize);
+
+  syncUnitDependentFields();
+}
+
+function updateSetting(patch, { refreshSizeInput = false } = {}) {
+  state.settings = { ...state.settings, ...patch };
+  saveSettings(state.settings);
+
+  if (refreshSizeInput) {
+    syncUnitDependentFields();
+    if (!state.hasTypedSize) {
+      syncSizeInputForMode(state.mode);
+    } else {
+      const label = $('size-label');
+      if (label) {
+        label.textContent =
+          state.mode === 'wall'
+            ? `Chiều dài (${state.settings.unit})`
+            : `Kích thước Dài × Rộng (${state.settings.unit})`;
+      }
+    }
+  }
+
+  if (state.hover) {
+    setCoords(state.hover);
+  }
+  draw();
+}
+
+export function switchSettingsTab(tabName) {
+  const modal = $('settings-modal');
+  if (!modal) return;
+
+  for (const btn of modal.querySelectorAll('[data-tab]')) {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+
+  for (const panel of modal.querySelectorAll('[data-tab-panel]')) {
+    panel.hidden = panel.dataset.tabPanel !== tabName;
+  }
+
+  modal.classList.toggle('is-models-tab', tabName === 'models');
+  if (tabName === 'models') {
+    renderModelCatalogTable();
+  }
+}
+
+function openSettingsModal() {
+  const modal = $('settings-modal');
+  if (modal) modal.hidden = false;
+  renderModelCatalogTable();
+}
+
+function closeSettingsModal() {
+  const modal = $('settings-modal');
+  if (modal) modal.hidden = true;
+}
+
+/** Khởi tạo nút Cài đặt, chuyển tab và lắng nghe thay đổi tất cả tùy chọn. */
+export function initSettings() {
+  applySettingsToDom();
+
+  $('open-settings').onclick = openSettingsModal;
+  $('settings-close').onclick = closeSettingsModal;
+  $('settings-modal').onclick = (event) => {
+    if (event.target === $('settings-modal')) closeSettingsModal();
+  };
+
+  $('settings-tabs').onclick = (event) => {
+    const tab = event.target.closest('[data-tab]')?.dataset.tab;
+    if (tab) switchSettingsTab(tab);
+  };
+
+  const modelsPanel = document.querySelector('[data-tab-panel="models"]');
+  if (modelsPanel) {
+    modelsPanel.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-model-tab]');
+      if (!btn) return;
+      activeModelSubTab = btn.dataset.modelTab;
+      for (const b of modelsPanel.querySelectorAll('[data-model-tab]')) {
+        b.classList.toggle('active', b === btn);
+      }
+      renderModelCatalogTable();
+    });
+  }
+
+  const dxfImportInput = $('dxf-import-file');
+  if (dxfImportInput) {
+    dxfImportInput.onchange = async () => {
+      const file = dxfImportInput.files?.[0];
+      if (!file) return;
+      try {
+        const imported = await readImportedModelFile(file);
+        const defaultGroup = (MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['other_detail'])[0];
+        addCustomModel({
+          label: imported.label,
+          group: defaultGroup,
+          w: imported.w,
+          h: imported.h,
+          c: imported.c,
+          planEnabled: true,
+          wallEnabled: true,
+          planDxf: imported.planDxf,
+          wallDxf: imported.wallDxf,
+        });
+        renderModelCatalogTable();
+        catalogChangeHandler?.();
+        setNotice(`Đã nhập model "${imported.label}" (tự chiếu Mặt bằng & Mặt đứng).`);
+      } catch (err) {
+        setNotice(err.message);
+      } finally {
+        dxfImportInput.value = '';
+      }
+    };
+  }
+
+  // Tab Lưới
+  const showGridEl = $('show-grid');
+  if (showGridEl) {
+    showGridEl.onchange = (e) => updateSetting({ showGrid: e.target.checked });
+  }
+  const gridSpacingEl = $('grid-spacing');
+  if (gridSpacingEl) {
+    gridSpacingEl.onchange = (e) => {
+      const raw = Number(e.target.value);
+      const meters = unitToMeters(raw, state.settings.unit);
+      if (Number.isFinite(meters) && meters >= 0.01 && meters <= 20) {
+        updateSetting({ gridSpacing: meters });
+      } else {
+        syncUnitDependentFields();
+      }
+    };
+  }
+
+  // Tab Đơn Vị
+  $('dims').onchange = (e) => updateSetting({ showDims: e.target.checked });
+  $('show-unit').onchange = (e) => updateSetting({ showUnit: e.target.checked });
+  $('snap').onchange = (e) => updateSetting({ gridSnap: e.target.checked });
+  $('object-snap').onchange = (e) => {
+    state.snappedVertex = null;
+    updateSetting({ objectSnap: e.target.checked });
+  };
+  $('unit').onchange = (e) => updateSetting({ unit: e.target.value }, { refreshSizeInput: true });
+  $('decimals').onchange = (e) =>
+    updateSetting({ decimals: Number(e.target.value) }, { refreshSizeInput: true });
+
+  // Tab Tường
+  $('wall-hatch').onchange = (e) => updateSetting({ wallHatch: e.target.value });
+  $('wall-thickness').onchange = (e) => {
+    const raw = Number(e.target.value);
+    const meters = unitToMeters(raw, state.settings.unit);
+    if (Number.isFinite(meters) && meters >= 0.01 && meters <= 2) {
+      updateSetting({ wallThickness: meters });
+    } else {
+      syncUnitDependentFields();
+    }
+  };
+  $('wall-height').onchange = (e) => {
+    const raw = Number(e.target.value);
+    const meters = unitToMeters(raw, state.settings.unit);
+    if (Number.isFinite(meters) && meters >= 0.5 && meters <= 20) {
+      updateSetting({ wallHeight: meters });
+      sync();
+    } else {
+      syncUnitDependentFields();
+    }
+  };
+
+  // Tab Dimension
+  $('dim-offset').onchange = (e) => {
+    const raw = Number(e.target.value);
+    const meters = unitToMeters(raw, state.settings.unit);
+    if (Number.isFinite(meters) && meters >= 0 && meters <= 5) {
+      updateSetting({ dimOffset: meters });
+    } else {
+      syncUnitDependentFields();
+    }
+  };
+  $('dim-endpoint').onchange = (e) => updateSetting({ dimEndpoint: e.target.value });
+  $('dim-align-line').onchange = (e) => updateSetting({ dimAlignToLine: e.target.checked });
+  $('dim-text-pos').onchange = (e) => updateSetting({ dimTextPos: e.target.value });
+  $('dim-color').oninput = (e) => updateSetting({ dimColor: e.target.value });
+  $('dim-color-2').oninput = (e) => updateSetting({ dimColor2: e.target.value });
+  $('dim-font-size').onchange = (e) => {
+    const size = Math.round(Number(e.target.value));
+    if (Number.isFinite(size) && size >= 8 && size <= 28) {
+      updateSetting({ dimFontSize: size });
+    } else {
+      e.target.value = String(state.settings.dimFontSize);
+    }
+  };
+}

@@ -1,0 +1,2752 @@
+/**
+ * Các hàm tính toán hình học: bắt điểm lưới, kích thước đối tượng, khung bao và dò chọn.
+ */
+
+import { SYMBOLS, VIEWPORT_CONFIG, WALL_THICKNESS } from './config.js';
+import { unitToMeters } from './units.js';
+
+/**
+ * Tính 4 góc thân tường có độ dày `WALL_THICKNESS` theo chế độ:
+ * - `outer` (Ng): thân tường lệch về phía `-n` (bên trái hướng vẽ).
+ * - `inner` (Tr): thân tường lệch về phía `+n` (bên phải hướng vẽ).
+ * - `center`: chia đều 2 bên tim tường (tương thích bản vẽ cũ).
+ */
+export function getWallCorners(x, y, a, b, align = 'center', thickness = WALL_THICKNESS) {
+  const dx = a - x;
+  const dy = b - y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return null;
+
+  const nx = -dy / len;
+  const ny = dx / len;
+  const t = thickness;
+
+  let offsetA = -t / 2;
+  let offsetB = t / 2;
+  if (align === 'outer') {
+    offsetA = 0;
+    offsetB = -t;
+  } else if (align === 'inner') {
+    offsetA = 0;
+    offsetB = t;
+  }
+
+  return {
+    refStart: [x, y],
+    refEnd: [a, b],
+    corners: [
+      [x + nx * offsetA, y + ny * offsetA],
+      [a + nx * offsetA, b + ny * offsetA],
+      [a + nx * offsetB, b + ny * offsetB],
+      [x + nx * offsetB, y + ny * offsetB],
+    ],
+  };
+}
+
+function intersectLines(p1, d1, p2, d2) {
+  const det = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(det) < 1e-4) return null;
+  const rx = p2[0] - p1[0];
+  const ry = p2[1] - p1[1];
+  const s = (rx * d2[1] - ry * d2[0]) / det;
+  return [p1[0] + s * d1[0], p1[1] + s * d1[1]];
+}
+
+/**
+ * Tính các đa giác tường đã vát góc (miter) tại điểm giao nhau giữa 2 bức tường,
+ * giúp đường bao và hatch liền mạch từ đầu đến cuối không bị đường cắt ngang.
+ */
+export function getMiteredWalls(items, defaultThickness = WALL_THICKNESS) {
+  const walls = items
+    .map((item, index) => {
+      if (item.type !== 'wall') return null;
+      const thickness = item.thickness ?? defaultThickness;
+      const poly = getWallCorners(item.x, item.y, item.a, item.b, item.align, thickness);
+      if (!poly) return null;
+      const dx = item.a - item.x;
+      const dy = item.b - item.y;
+      const len = Math.hypot(dx, dy);
+      return {
+        index,
+        item,
+        thickness,
+        u: [dx / len, dy / len],
+        corners: poly.corners.map((c) => [...c]),
+        drawStartCap: true,
+        drawEndCap: true,
+      };
+    })
+    .filter(Boolean);
+
+  const eps = 0.005;
+
+  const getEndRef = (w, isEnd) => (isEnd ? [w.item.a, w.item.b] : [w.item.x, w.item.y]);
+  const getEndIndices = (isEnd) => (isEnd ? [1, 2] : [0, 3]);
+
+  for (let i = 0; i < walls.length; i++) {
+    const w1 = walls[i];
+    for (const isEnd1 of [false, true]) {
+      const p1 = getEndRef(w1, isEnd1);
+      const matches = [];
+
+      for (let j = 0; j < walls.length; j++) {
+        if (i === j) continue;
+        const w2 = walls[j];
+        for (const isEnd2 of [false, true]) {
+          const p2 = getEndRef(w2, isEnd2);
+          if (Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) <= eps) {
+            matches.push({ wall: w2, isEnd: isEnd2 });
+          }
+        }
+      }
+
+      if (!matches.length) continue;
+
+      if (isEnd1) w1.drawEndCap = false;
+      else w1.drawStartCap = false;
+
+      if (matches.length !== 1) continue;
+
+      const { wall: w2, isEnd: isEnd2 } = matches[0];
+      const [idx1A, idx1B] = getEndIndices(isEnd1);
+      const [idx2A, idx2B] = getEndIndices(isEnd2);
+      const maxMiter = Math.max(w1.thickness, w2.thickness) * 4;
+
+      const c1A = w1.corners[idx1A];
+      const c1B = w1.corners[idx1B];
+      const c2A = w2.corners[idx2A];
+      const c2B = w2.corners[idx2B];
+
+      if (Math.hypot(c1A[0] - c2A[0], c1A[1] - c2A[1]) > eps) {
+        const mA = intersectLines(c1A, w1.u, c2A, w2.u);
+        if (mA && Math.hypot(mA[0] - p1[0], mA[1] - p1[1]) <= maxMiter) {
+          w1.corners[idx1A] = mA;
+        }
+      }
+
+      const mB = intersectLines(c1B, w1.u, c2B, w2.u);
+      if (mB && Math.hypot(mB[0] - p1[0], mB[1] - p1[1]) <= maxMiter) {
+        w1.corners[idx1B] = mB;
+      }
+    }
+  }
+
+  return walls;
+}
+
+/**
+ * Tìm danh sách các khoảng cửa đi / cửa sổ nằm trên một đoạn tường theo thứ tự từ đầu đến cuối.
+ */
+export function getWallOpenings(wallItem, items, defaultThickness = WALL_THICKNESS) {
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [];
+
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const t = wallItem.thickness ?? defaultThickness;
+
+  let minOff = -t / 2;
+  let maxOff = t / 2;
+  if (wallItem.align === 'outer') {
+    minOff = -t;
+    maxOff = 0;
+  } else if (wallItem.align === 'inner') {
+    minOff = 0;
+    maxOff = t;
+  }
+
+  const raw = [];
+  for (const item of items) {
+    if (item.type !== 'door' && item.type !== 'window') continue;
+    const [w] = getItemSize(item);
+    const rad = (item.angle * Math.PI) / 180;
+    const ox = Math.cos(rad);
+    const oy = Math.sin(rad);
+
+    if (Math.abs(ux * ox + uy * oy) < 0.9) continue;
+
+    const n1 = (item.x - wallItem.x) * nx + (item.y - wallItem.y) * ny;
+    if (n1 < minOff - 0.08 || n1 > maxOff + 0.08) continue;
+
+    const t1 = (item.x - wallItem.x) * ux + (item.y - wallItem.y) * uy;
+    const t2 = (item.x + w * ox - wallItem.x) * ux + (item.y + w * oy - wallItem.y) * uy;
+    const start = Math.max(0, Math.min(t1, t2));
+    const end = Math.min(len, Math.max(t1, t2));
+
+    if (end - start > 0.05) {
+      raw.push({ start, end });
+    }
+  }
+
+  raw.sort((a, b) => a.start - b.start);
+  const merged = [];
+  for (const seg of raw) {
+    const prev = merged.at(-1);
+    if (prev && seg.start <= prev.end + 0.01) {
+      prev.end = Math.max(prev.end, seg.end);
+    } else {
+      merged.push({ ...seg, isWallDivider: false });
+    }
+  }
+
+  return merged;
+}
+
+/**
+ * Tìm cả cửa đi/cửa sổ lẫn các vách tường ngăn chạm vào khoảng giữa của `wallItem`
+ * để tự động chia lại dim thành từng đoạn như phần cửa.
+ */
+export function getWallDimBreaks(wallItem, items, defaultThickness = WALL_THICKNESS, trimStart = 0, trimEnd = null, blockSide = null) {
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [];
+
+  const tStart = trimStart;
+  const tEnd = trimEnd ?? len;
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const t = wallItem.thickness ?? defaultThickness;
+
+  let minOff = -t / 2;
+  let maxOff = t / 2;
+  if (wallItem.align === 'outer') {
+    minOff = -t;
+    maxOff = 0;
+  } else if (wallItem.align === 'inner') {
+    minOff = 0;
+    maxOff = t;
+  }
+
+  const breaks = getWallOpenings(wallItem, items, defaultThickness)
+    .map((op) => ({
+      start: Math.max(tStart, op.start),
+      end: Math.min(tEnd, op.end),
+      isWallDivider: false,
+    }))
+    .filter((op) => op.end - op.start > 0.01);
+
+  const eps = 0.02;
+  for (const other of items) {
+    if (other === wallItem || other.type !== 'wall') continue;
+    const odx = other.a - other.x;
+    const ody = other.b - other.y;
+    const olen = Math.hypot(odx, ody);
+    if (olen < 1e-6) continue;
+
+    // Bỏ qua tường song song
+    const cross = Math.abs((ux * ody - uy * odx) / olen);
+    if (cross < 0.25) continue;
+
+    // Kiểm tra xem một đầu của `other` có chạm vào thân của `wallItem` (trong khoảng tStart..tEnd) không
+    let hitsInterior = false;
+    for (const [px, py] of [
+      [other.x, other.y],
+      [other.a, other.b],
+    ]) {
+      const u = (px - wallItem.x) * ux + (py - wallItem.y) * uy;
+      const n = (px - wallItem.x) * nx + (py - wallItem.y) * ny;
+      if (u > tStart + 0.05 && u < tEnd - 0.05 && n >= minOff - eps && n <= maxOff + eps) {
+        hitsInterior = true;
+        break;
+      }
+    }
+    if (!hitsInterior) continue;
+
+    const poly = getWallCorners(
+      other.x,
+      other.y,
+      other.a,
+      other.b,
+      other.align,
+      other.thickness ?? defaultThickness
+    );
+    if (!poly) continue;
+
+    let minU = Infinity;
+    let maxU = -Infinity;
+    for (const [cx, cy] of poly.corners) {
+      const u = (cx - wallItem.x) * ux + (cy - wallItem.y) * uy;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+    }
+
+    const s = Math.max(tStart, minU);
+    const e = Math.min(tEnd, maxU);
+    if (e - s > 0.01) {
+      breaks.push({ start: s, end: e, isWallDivider: true });
+    }
+  }
+
+  // Khối tường lồi / lõm trên tường này: dim tự tách đoạn như gặp cửa
+  for (const block of items) {
+    if (block.type !== 'wall_block') continue;
+    const r = resolveWallBlock(block, items, defaultThickness);
+    if (!r || r.host !== wallItem) continue;
+    // blockSide (+1 / -1 theo pháp tuyến (-uy, ux)): chỉ tính khối nằm ở bên tường đang ghi dim
+    if (blockSide != null && r.side !== blockSide) continue;
+    const s = Math.max(tStart, r.s0);
+    const e = Math.min(tEnd, r.s1);
+    if (e - s > 0.01) breaks.push({ start: s, end: e, isWallDivider: false });
+  }
+
+  // Khối lồi của tường khác áp sát mặt tường này (VD khối ở góc trong): tách dim theo cạnh còn lại của khối
+  for (const t of getBumpsTouchingWall(wallItem, items, defaultThickness)) {
+    const s = Math.max(tStart, t.s0);
+    const e = Math.min(tEnd, t.s1);
+    if (e - s > 0.01) breaks.push({ start: s, end: e, isWallDivider: false });
+  }
+
+  // Cột đánh dấu nằm trên thân tường này: tách dim theo bề rộng cột
+  for (const col of items) {
+    if (col.type !== 'column') continue;
+    const rad = ((col.angle || 0) * Math.PI) / 180;
+    const cs = Math.cos(rad);
+    const sn = Math.sin(rad);
+    const pts = [[0, 0], [col.w, 0], [col.w, col.h], [0, col.h]].map(([u, v]) => [col.x + u * cs - v * sn, col.y + u * sn + v * cs]);
+    const offs = pts.map(([px, py]) => (px - wallItem.x) * nx + (py - wallItem.y) * ny);
+    if (Math.max(...offs) < minOff - eps || Math.min(...offs) > maxOff + eps) continue;
+    const alongs = pts.map(([px, py]) => (px - wallItem.x) * ux + (py - wallItem.y) * uy);
+    const s = Math.max(tStart, Math.min(...alongs));
+    const e = Math.min(tEnd, Math.max(...alongs));
+    if (e - s > 0.01) breaks.push({ start: s, end: e, isWallDivider: false });
+  }
+
+  // Mé tường phẳng: chỉ có tường giao ở đúng 2 đầu khoảng dim (VD kéo chân dim ra góc ngoài) thì không chia
+  // dim đoạn — giữ một dim duy nhất
+  const touchesEnd = (b) => b.start <= tStart + 0.005 || b.end >= tEnd - 0.005;
+  if (breaks.length && breaks.every((b) => b.isWallDivider && touchesEnd(b))) return [];
+
+  breaks.sort((a, b) => a.start - b.start);
+  return breaks;
+}
+
+/**
+ * Các mé tường đang ghi dim: mé chính (ngoài, hoặc đã đảo vế) và mé thêm (`dimExtraSide`), bỏ mé đã xóa dim.
+ * Mỗi mé: { sign (+1 / -1 theo pháp tuyến (-uy, ux)), seg (hiện dim đoạn), total (hiện dim tổng) }.
+ * `dimHide[sign]` = { all, seg, total } lưu dim đã xóa.
+ */
+export function getWallDimSides(wallItem, items) {
+  const base = getOutwardWallSign(wallItem, items);
+  const main = wallItem.dimFlip ? -base : base;
+  const hide = wallItem.dimHide || {};
+  const out = [];
+  for (const sign of wallItem.dimExtraSide ? [main, -main] : [main]) {
+    const h = hide[sign] || {};
+    if (h.all || (h.seg && h.total)) continue;
+    out.push({ sign, seg: !h.seg, total: !h.total, main: sign === main });
+  }
+  return out;
+}
+
+/** Đa giác mặt bằng của khối lồi (4 góc) theo tường chủ. */
+export function getBumpFootprint(r, defaultThickness = WALL_THICKNESS) {
+  const [minOff, maxOff] = getWallBodyRange(r.host, defaultThickness);
+  const face = r.side > 0 ? maxOff : minOff;
+  const far = face + r.side * r.depth;
+  const nx = -r.uy;
+  const ny = r.ux;
+  const P = (sv, o) => [r.host.x + r.ux * sv + nx * o, r.host.y + r.uy * sv + ny * o];
+  return [P(r.s0, face), P(r.s1, face), P(r.s1, far), P(r.s0, far)];
+}
+
+/**
+ * Khối lồi của các tường khác áp sát mặt thân tường này (đầu khối chạm mặt tường, VD khối đặt ở góc trong):
+ * trả về [{ r, side, s0, s1 }] — side là mặt tường bị áp (+1 / -1 theo pháp tuyến (-uy, ux)), s0..s1 là phần
+ * khối chiếu lên trục tường này.
+ */
+export function getBumpsTouchingWall(wallItem, items, defaultThickness = WALL_THICKNESS) {
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [];
+  const ux = dx / len;
+  const uy = dy / len;
+  const [minOff, maxOff] = getWallBodyRange(wallItem, defaultThickness);
+  const out = [];
+  for (const it of items) {
+    if (it.type !== 'wall_block' || it.mode === 'recess') continue;
+    const r = resolveWallBlock(it, items, defaultThickness);
+    if (!r || r.host === wallItem) continue;
+    const pts = getBumpFootprint(r, defaultThickness);
+    const offs = pts.map(([px, py]) => (px - wallItem.x) * -uy + (py - wallItem.y) * ux);
+    const alongs = pts.map(([px, py]) => (px - wallItem.x) * ux + (py - wallItem.y) * uy);
+    const lo = Math.min(...offs);
+    const hi = Math.max(...offs);
+    let side = 0;
+    if (Math.abs(lo - maxOff) < 0.012) side = 1;
+    else if (Math.abs(hi - minOff) < 0.012) side = -1;
+    if (!side) continue;
+    const s0 = Math.min(...alongs);
+    const s1 = Math.max(...alongs);
+    if (s1 < -0.01 || s0 > len + 0.01) continue;
+    out.push({ r, block: it, side, s0, s1 });
+  }
+  return out;
+}
+
+/**
+ * Khối tường lồi / lõm (`wall_block`) — lưu theo hình học để không phụ thuộc chỉ số tường:
+ * - x, y: điểm trên trục tường tại đầu khối; angle: hướng trục tường (độ); w: chiều dài dọc tường;
+ * - zBot, h: cao độ đáy & chiều cao khối; depth: độ dày lồi (bump) / độ sâu lõm (recess);
+ * - nx, ny: pháp tuyến mặt tường đặt khối (hướng ra ngoài mặt đó); mode: 'bump' | 'recess'.
+ * Trả về tường chủ cùng s0, s1 (dọc tường tính từ điểm đầu tường), side (+1 / -1 theo pháp tuyến (-uy, ux)).
+ */
+export function resolveWallBlock(block, items, defaultThickness = WALL_THICKNESS) {
+  const rad = ((block.angle || 0) * Math.PI) / 180;
+  const dirx = Math.cos(rad);
+  const diry = Math.sin(rad);
+  const bw = Math.max(0.01, block.w || 0);
+  let best = null;
+  items.forEach((wall, index) => {
+    if (wall.type !== 'wall') return;
+    const dx = wall.a - wall.x;
+    const dy = wall.b - wall.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const dot = ux * dirx + uy * diry;
+    if (Math.abs(dot) < 0.99) return;
+    const t = wall.thickness ?? defaultThickness;
+    const along = (block.x - wall.x) * ux + (block.y - wall.y) * uy;
+    const off = Math.abs((block.x - wall.x) * -uy + (block.y - wall.y) * ux);
+    if (off > t / 2 + 0.02) return;
+    const s0 = dot > 0 ? along : along - bw;
+    if (s0 < -0.02 || s0 + bw > len + 0.02) return;
+    if (best && off >= best.off) return;
+    const side = (block.nx ?? 0) * -uy + (block.ny ?? 0) * ux >= 0 ? 1 : -1;
+    best = { off, host: wall, hostIndex: index, len, ux, uy, s0, s1: s0 + bw, side };
+  });
+  if (!best) return null;
+  const zBot = Math.max(0, block.zBot ?? 0);
+  return {
+    host: best.host,
+    hostIndex: best.hostIndex,
+    len: best.len,
+    ux: best.ux,
+    uy: best.uy,
+    s0: best.s0,
+    s1: best.s1,
+    side: best.side,
+    zBot,
+    zTop: zBot + Math.max(0.01, block.h ?? 0.1),
+    depth: Math.max(0.005, block.depth ?? 0.1),
+    mode: block.mode === 'recess' ? 'recess' : 'bump',
+  };
+}
+
+/** Tường có khối lồi / lõm ở bên `side` (+1 / -1 theo pháp tuyến (-uy, ux)) không — để ghi thêm dim bên đó. */
+export function wallHasBlocksOnSide(wallItem, items, side, defaultThickness = WALL_THICKNESS) {
+  return items.some((it) => {
+    if (it.type !== 'wall_block') return false;
+    const r = resolveWallBlock(it, items, defaultThickness);
+    return Boolean(r && r.host === wallItem && r.side === side);
+  });
+}
+
+/** Độ nhô lớn nhất của khối lồi ở bên `side` của tường (để đẩy dim bên đó ra ngoài khối). */
+export function getWallSideBumpDepth(wallItem, items, side, defaultThickness = WALL_THICKNESS) {
+  let depth = 0;
+  for (const it of items) {
+    if (it.type !== 'wall_block' || it.mode === 'recess') continue;
+    const r = resolveWallBlock(it, items, defaultThickness);
+    if (r && r.host === wallItem && r.side === side) depth = Math.max(depth, r.depth);
+  }
+  return depth;
+}
+
+/**
+ * Nhận diện nét vẽ tay thành một đoạn tường thẳng: hướng theo đường thẳng khớp nhất với nét vẽ (bắt về các góc
+ * 0° / 45° / 90°… nếu lệch dưới 8°), từ điểm đầu nét tới hình chiếu điểm cuối. Trả về { start, end } hoặc null.
+ */
+export function recognizeFreehandWall(points, start = points?.[0]) {
+  if (!points || points.length < 2 || !start) return null;
+  const last = points[points.length - 1];
+  // Hướng chính: phân tích thành phần chính (PCA) của các điểm nét vẽ
+  const n = points.length;
+  const cx = points.reduce((sum, p) => sum + p[0], 0) / n;
+  const cy = points.reduce((sum, p) => sum + p[1], 0) / n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const [x, y] of points) {
+    sxx += (x - cx) ** 2;
+    syy += (y - cy) ** 2;
+    sxy += (x - cx) * (y - cy);
+  }
+  let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  let ux = Math.cos(ang);
+  let uy = Math.sin(ang);
+  // Chiều: từ điểm đầu tới điểm cuối nét vẽ
+  if ((last[0] - start[0]) * ux + (last[1] - start[1]) * uy < 0) {
+    ux = -ux;
+    uy = -uy;
+  }
+  ang = Math.atan2(uy, ux);
+  const step = Math.PI / 4;
+  const snapped = Math.round(ang / step) * step;
+  if (Math.abs(snapped - ang) < (8 * Math.PI) / 180) {
+    ux = Math.cos(snapped);
+    uy = Math.sin(snapped);
+  }
+  const len = Math.round(((last[0] - start[0]) * ux + (last[1] - start[1]) * uy) * 100) / 100;
+  if (len < 0.1) return null;
+  return { start: [start[0], start[1]], end: [start[0] + ux * len, start[1] + uy * len], length: len };
+}
+
+/**
+ * Nối liền đoạn tường vẽ tay với tường có sẵn: mỗi đầu (trong phạm vi `reach`) được kéo / cắt tới giao điểm
+ * với đường trục tường có sẵn gần nhất (không song song); nếu tường có sẵn chưa chạm tới giao điểm (ngắn hơn
+ * một chút) thì kéo dài tường đó tới góc — thành khối tường liền. Trả về { start, end, items }.
+ */
+export function connectFreehandWall(items, start, end, reach = 0.6) {
+  const len = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  if (len < 1e-6) return { start, end, items };
+  const ux = (end[0] - start[0]) / len;
+  const uy = (end[1] - start[1]) / len;
+  let next = items;
+  const result = { start: [...start], end: [...end] };
+  for (const which of ['start', 'end']) {
+    const tWant = which === 'start' ? 0 : len;
+    let best = null;
+    items.forEach((w, i) => {
+      if (w.type !== 'wall') return;
+      const wl = Math.hypot(w.a - w.x, w.b - w.y);
+      if (wl < 1e-6) return;
+      const wx = (w.a - w.x) / wl;
+      const wy = (w.b - w.y) / wl;
+      const den = ux * wy - uy * wx;
+      if (Math.abs(den) < 0.2) return;
+      // Giao: start + u*t = w0 + wdir*k
+      const qx = w.x - start[0];
+      const qy = w.y - start[1];
+      const t = (qx * wy - qy * wx) / den;
+      const k = (qx * uy - qy * ux) / den;
+      if (Math.abs(t - tWant) > reach) return;
+      if (k < -reach || k > wl + reach) return;
+      const d = Math.abs(t - tWant);
+      if (!best || d < best.d) best = { d, t, k, i, wl };
+    });
+    if (!best) continue;
+    const p = [start[0] + ux * best.t, start[1] + uy * best.t];
+    result[which] = p;
+    // Tường có sẵn chưa chạm tới góc: kéo dài đầu gần nhất của nó tới giao điểm
+    if (best.k < 0 || best.k > best.wl) {
+      next = next.map((w, i) => {
+        if (i !== best.i) return w;
+        return best.k < 0 ? { ...w, x: p[0], y: p[1] } : { ...w, a: p[0], b: p[1] };
+      });
+    }
+  }
+  return { ...result, items: next };
+}
+
+/**
+ * Đặt lại chiều dài một tường theo số đo dim (mé `side`): giữ điểm đầu tường, dời điểm cuối dọc trục tường.
+ * - Tường nối ở điểm cuối được dời theo, các tường liên quan giữ nguyên góc (dài / ngắn theo);
+ * - nếu tường nối và tường kế tiếp đều đã khóa chiều dài (đã nhập số) thì đổi góc để giữ đúng các chiều dài đó;
+ * - chiều dài mới nhỏ hơn các thành phần cố định bên trong (cửa, khối, cột, vách giao) thì báo lỗi.
+ * Trả về { items } hoặc { error }.
+ */
+export function setWallLengthByDim(items, wallIndex, newValue, side = null, defaultThickness = WALL_THICKNESS) {
+  const wall = items[wallIndex];
+  if (!wall || wall.type !== 'wall') return { error: 'Không tìm thấy tường.' };
+  const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  if (len < 1e-6) return { error: 'Tường không hợp lệ.' };
+  const ux = (wall.a - wall.x) / len;
+  const uy = (wall.b - wall.y) / len;
+  const thickness = wall.thickness ?? defaultThickness;
+  const [t0, t1] = getWallDimTrimRange(wall, items, defaultThickness, side);
+  const delta = newValue - (t1 - t0);
+  if (Math.abs(delta) < 0.0005) return { items };
+
+  // Cột luôn cố định: dời đầu tường không bị cột giữ (mặc định đầu cuối, nếu cột ở đó thì dời đầu đầu)
+  const endFree = (fs0) => !wallEndHeldByColumn(items, wallIndex, fs0, defaultThickness);
+  let fromStart = false;
+  if (!endFree(false)) {
+    if (!endFree(true)) return { error: 'Hai đầu tường đều gắn cột (cố định) — không đổi được chiều dài tường này.' };
+    fromStart = true;
+  }
+
+  // Thành phần cố định bên trong (tính từ đầu giữ nguyên): không được ngắn hơn
+  const breaks = getWallDimBreaks(wall, items, thickness, t0, t1);
+  const fixed = fromStart
+    ? breaks.filter((b) => !(b.isWallDivider && b.start <= t0 + 0.005))
+    : breaks.filter((b) => !(b.isWallDivider && b.end >= t1 - 0.005));
+  const minLen = fixed.length ? (fromStart ? t1 - Math.min(...fixed.map((b) => b.start)) : Math.max(...fixed.map((b) => b.end)) - t0) : 0;
+  if (newValue < minLen - 0.0005) {
+    return { error: `Chiều dài mới nhỏ hơn các thành phần cố định bên trong tường (tối thiểu ${minLen.toFixed(3)} m).` };
+  }
+  if (len + delta < 0.05) return { error: 'Chiều dài mới quá nhỏ.' };
+  return resizeWallEnd(items, wallIndex, delta, fromStart, defaultThickness);
+}
+
+/**
+ * Sau khi tường đổi vị trí / chiều dài: dời các chân dim đã chỉnh tay (`dimRange`, `dimStart` / `dimEnd`) của
+ * tường theo đúng phần tường tương ứng (nội suy theo hai đầu tường), và dời chân dim vẽ thêm (`dimension`) đang
+ * đặt ở góc tường tới góc mới.
+ */
+export function followDimFeet(prevItems, nextItems, defaultThickness = WALL_THICKNESS) {
+  if (prevItems.length !== nextItems.length) return nextItems;
+  let changed = false;
+  const moveVal = (pw, nw, v) => {
+    const ol = Math.hypot(pw.a - pw.x, pw.b - pw.y);
+    const nl = Math.hypot(nw.a - nw.x, nw.b - nw.y);
+    if (ol < 1e-6 || nl < 1e-6 || !Number.isFinite(v)) return v;
+    // Chân dim ngoài hai đầu tường (VD ở góc ngoài) đi theo đúng đầu tường gần nó, không ngoại suy
+    const t = Math.max(0, Math.min(1, v / ol));
+    const px = pw.x + ((pw.a - pw.x) / ol) * v + (nw.x - pw.x) * (1 - t) + (nw.a - pw.a) * t;
+    const py = pw.y + ((pw.b - pw.y) / ol) * v + (nw.y - pw.y) * (1 - t) + (nw.b - pw.b) * t;
+    return Math.round(((px - nw.x) * ((nw.a - nw.x) / nl) + (py - nw.y) * ((nw.b - nw.y) / nl)) * 10000) / 10000;
+  };
+  let out = nextItems.map((nw, i) => {
+    const pw = prevItems[i];
+    if (nw.type !== 'wall' || pw?.type !== 'wall' || pw === nw) return nw;
+    if (pw.x === nw.x && pw.y === nw.y && pw.a === nw.a && pw.b === nw.b) return nw;
+    if (!nw.dimRange && !Number.isFinite(nw.dimStart) && !Number.isFinite(nw.dimEnd)) return nw;
+    changed = true;
+    const next = { ...nw };
+    if (nw.dimRange) {
+      next.dimRange = {};
+      for (const [side, r] of Object.entries(nw.dimRange)) {
+        next.dimRange[side] = { ...r, start: moveVal(pw, nw, r.start), end: moveVal(pw, nw, r.end) };
+      }
+    }
+    if (Number.isFinite(nw.dimStart)) next.dimStart = moveVal(pw, nw, nw.dimStart);
+    if (Number.isFinite(nw.dimEnd)) next.dimEnd = moveVal(pw, nw, nw.dimEnd);
+    return next;
+  });
+  // Chân dim vẽ thêm nằm ở góc tường đã dời: dời theo góc mới (theo thứ tự góc của cùng tường)
+  const oldW = getMiteredWalls(prevItems, defaultThickness);
+  const newW = getMiteredWalls(nextItems, defaultThickness);
+  const pairs = [];
+  for (const ow of oldW) {
+    const nw = newW.find((w) => w.index === ow.index);
+    if (!nw) continue;
+    ow.corners.forEach((c, k) => {
+      const d = nw.corners[k];
+      if (Math.hypot(c[0] - d[0], c[1] - d[1]) > 1e-6) pairs.push([c, d]);
+    });
+  }
+  if (pairs.length) {
+    out = out.map((it) => {
+      if (it.type !== 'dimension') return it;
+      let n2 = it;
+      for (const [kx, ky] of [['x1', 'y1'], ['x2', 'y2']]) {
+        const hit = pairs.find(([c]) => Math.hypot(c[0] - it[kx], c[1] - it[ky]) <= 0.003);
+        if (hit) {
+          n2 = { ...n2, [kx]: hit[1][0], [ky]: hit[1][1] };
+          changed = true;
+        }
+      }
+      return n2;
+    });
+  }
+  return changed ? out : nextItems;
+}
+
+/**
+ * Hình học dim vẽ thêm: hướng đo (dx, dy) cố định từ lúc tạo, đường dim là đường thẳng n·p = lc (n = pháp tuyến
+ * trái của hướng đo). Hai chân dim kéo từ mỗi điểm đo tới đường dim nên có thể dài ngắn khác nhau.
+ * Dữ liệu cũ (chỉ có off) được quy đổi.
+ */
+export function getFreeDimGeometry(d) {
+  let ux = d.dx;
+  let uy = d.dy;
+  if (!Number.isFinite(ux) || !Number.isFinite(uy)) {
+    const l0 = Math.hypot(d.x2 - d.x1, d.y2 - d.y1) || 1;
+    ux = (d.x2 - d.x1) / l0;
+    uy = (d.y2 - d.y1) / l0;
+  }
+  const nx = -uy;
+  const ny = ux;
+  const o1 = d.x1 * nx + d.y1 * ny;
+  const o2 = d.x2 * nx + d.y2 * ny;
+  const lc = Number.isFinite(d.lc) ? d.lc : o1 + (d.off ?? 0.35);
+  const q1 = [d.x1 + nx * (lc - o1), d.y1 + ny * (lc - o1)];
+  const q2 = [d.x2 + nx * (lc - o2), d.y2 + ny * (lc - o2)];
+  const base = (o1 + o2) / 2;
+  return { ux, uy, nx, ny, lc, q1, q2, o1, o2, base, side: lc >= base ? 1 : -1, L: Math.hypot(q2[0] - q1[0], q2[1] - q1[1]) };
+}
+
+/** Điểm p nằm trong (hoặc sát) một cột đánh dấu. */
+function columnAtPoint(items, p, tol = 0.02) {
+  return items.some((c) => {
+    if (c.type !== 'column') return false;
+    const rad = ((c.angle || 0) * Math.PI) / 180;
+    const dx = p[0] - c.x;
+    const dy = p[1] - c.y;
+    const u = dx * Math.cos(rad) + dy * Math.sin(rad);
+    const v = -dx * Math.sin(rad) + dy * Math.cos(rad);
+    return u >= -tol && u <= c.w + tol && v >= -tol && v <= c.h + tol;
+  });
+}
+
+/** Đầu tường (đầu / cuối) bị cột giữ: có cột ngay tại đầu đó, hoặc tường nối ở đầu đó có cột trên thân. */
+function wallEndHeldByColumn(items, wallIndex, fromStart, defaultThickness = WALL_THICKNESS) {
+  const wall = items[wallIndex];
+  const P = fromStart ? [wall.x, wall.y] : [wall.a, wall.b];
+  if (columnAtPoint(items, P)) return true;
+  const near = (q) => Math.hypot(q[0] - P[0], q[1] - P[1]) <= 0.005;
+  for (const [i, w] of items.entries()) {
+    if (i === wallIndex || w.type !== 'wall' || (!near([w.x, w.y]) && !near([w.a, w.b]))) continue;
+    // Tường nối sẽ bị dời: không được có cột trên thân
+    const wl = Math.hypot(w.a - w.x, w.b - w.y);
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      if (columnAtPoint(items, [w.x + (w.a - w.x) * t, w.y + (w.b - w.y) * t], (w.thickness ?? defaultThickness) / 2)) return wl > 0;
+    }
+  }
+  return false;
+}
+
+/**
+ * Dời một đầu tường (đầu cuối, hoặc đầu đầu nếu `fromStart`) dọc trục tường thêm `delta` (dương = dài thêm):
+ * tường nối ở đầu đó dời theo (giữ góc), hoặc đổi góc khi tường nối & tường kế đều đã khóa chiều dài.
+ */
+function resizeWallEnd(items, wallIndex, delta, fromStart, defaultThickness = WALL_THICKNESS) {
+  const wall = items[wallIndex];
+  const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  const ux = ((wall.a - wall.x) / len) * (fromStart ? -1 : 1);
+  const uy = ((wall.b - wall.y) / len) * (fromStart ? -1 : 1);
+  const kx = fromStart ? 'x' : 'a';
+  const ky = fromStart ? 'y' : 'b';
+  const B = [wall[kx], wall[ky]];
+  const newB = [B[0] + ux * delta, B[1] + uy * delta];
+  const eps = 0.005;
+  const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= eps;
+  const otherEnd = (w, p) => (near([w.x, w.y], p) ? [w.a, w.b] : [w.x, w.y]);
+  const rIndex = items.findIndex((w, i) => {
+    if (i === wallIndex || w.type !== 'wall') return false;
+    if (!near([w.x, w.y], B) && !near([w.a, w.b], B)) return false;
+    const wl = Math.hypot(w.a - w.x, w.b - w.y);
+    return wl > 1e-6 && Math.abs((ux * (w.b - w.y) - uy * (w.a - w.x)) / wl) > 0.2;
+  });
+  const lock = (arr) => arr.map((w, i) => (i === wallIndex ? { ...w, lengthLocked: true } : w));
+
+  if (rIndex < 0) {
+    // Đầu tường tự do: chỉ kéo dài / rút ngắn tường
+    return { items: lock(items.map((w, i) => (i === wallIndex ? { ...w, [kx]: newB[0], [ky]: newB[1] } : w))) };
+  }
+
+  const R = items[rIndex];
+  const C = otherEnd(R, B);
+  const sIndex = items.findIndex((w, i) => i !== rIndex && i !== wallIndex && w.type === 'wall' && (near([w.x, w.y], C) || near([w.a, w.b], C)));
+  const S = sIndex >= 0 ? items[sIndex] : null;
+
+  if (R.lengthLocked && S?.lengthLocked) {
+    // Mọi tường đã nhập chiều dài: giữ chiều dài tường nối R và tường kế S, đổi góc (giao hai đường tròn)
+    const D = otherEnd(S, C);
+    const r1 = Math.hypot(R.a - R.x, R.b - R.y);
+    const r2 = Math.hypot(S.a - S.x, S.b - S.y);
+    const dx = D[0] - newB[0];
+    const dy = D[1] - newB[1];
+    const d = Math.hypot(dx, dy);
+    if (d > r1 + r2 + 1e-6 || d < Math.abs(r1 - r2) - 1e-6 || d < 1e-9) {
+      return { error: 'Không dựng được hình với các chiều dài tường đã nhập — hãy kiểm tra lại số đo.' };
+    }
+    if (columnAtPoint(items, C)) return { error: 'Góc tường có cột (cố định) — không đổi góc được.' };
+    const aa = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, r1 * r1 - aa * aa));
+    const mx = newB[0] + (dx * aa) / d;
+    const my = newB[1] + (dy * aa) / d;
+    const c1 = [mx + (-dy * h) / d, my + (dx * h) / d];
+    const c2 = [mx - (-dy * h) / d, my - (dx * h) / d];
+    const newC = Math.hypot(c1[0] - C[0], c1[1] - C[1]) <= Math.hypot(c2[0] - C[0], c2[1] - C[1]) ? c1 : c2;
+    const moveEnd = (w, from, to) => {
+      if (near([w.x, w.y], from)) return { ...w, x: to[0], y: to[1] };
+      if (near([w.a, w.b], from)) return { ...w, a: to[0], b: to[1] };
+      return w;
+    };
+    const next = items.map((w, i) => {
+      if (i === wallIndex) return { ...w, [kx]: newB[0], [ky]: newB[1] };
+      if (i === rIndex) return moveEnd(moveEnd(w, B, newB), C, newC);
+      if (i === sIndex) return moveEnd(w, C, newC);
+      return w;
+    });
+    return { items: lock(next) };
+  }
+
+  // Dời tường nối R theo hướng trục tường (giữ góc các tường liên quan)
+  const moved = moveWallWithConnected(items, rIndex, ux * delta, uy * delta, 'keep_angle', defaultThickness);
+  return { items: lock(followTJunctions(items, moved, rIndex, defaultThickness)) };
+}
+
+/**
+ * Các phần tử trên trục một tường (tính dọc tường từ điểm đầu): cửa đi / cửa sổ, khối lồi / lõm, cột, tường
+ * giao (vách). Dùng để sửa từng dim đoạn.
+ */
+export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) {
+  const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  if (len < 1e-6) return [];
+  const ux = (wall.a - wall.x) / len;
+  const uy = (wall.b - wall.y) / len;
+  const nx = -uy;
+  const ny = ux;
+  const [minOff, maxOff] = getWallBodyRange(wall, defaultThickness);
+  const along = (p) => (p[0] - wall.x) * ux + (p[1] - wall.y) * uy;
+  const out = [];
+  items.forEach((it, index) => {
+    if (it.type === 'door' || it.type === 'window') {
+      const seg = getWallOpenings(wall, [it], defaultThickness)[0];
+      if (seg) out.push({ kind: 'opening', index, start: seg.start, end: seg.end });
+    } else if (it.type === 'wall_block') {
+      const r = resolveWallBlock(it, items, defaultThickness);
+      if (r && r.host === wall) out.push({ kind: 'block', index, start: r.s0, end: r.s1, r });
+    } else if (it.type === 'column') {
+      const rad = ((it.angle || 0) * Math.PI) / 180;
+      const cs = Math.cos(rad);
+      const sn = Math.sin(rad);
+      const pts = [[0, 0], [it.w, 0], [it.w, it.h], [0, it.h]].map(([u, v]) => [it.x + u * cs - v * sn, it.y + u * sn + v * cs]);
+      const offs = pts.map(([px, py]) => (px - wall.x) * nx + (py - wall.y) * ny);
+      if (Math.max(...offs) < minOff - 0.02 || Math.min(...offs) > maxOff + 0.02) return;
+      const al = pts.map(along);
+      out.push({ kind: 'column', index, start: Math.min(...al), end: Math.max(...al) });
+    } else if (it.type === 'wall' && it !== wall) {
+      const ol = Math.hypot(it.a - it.x, it.b - it.y);
+      if (ol < 1e-6 || Math.abs((ux * (it.b - it.y) - uy * (it.a - it.x)) / ol) < 0.25) return;
+      // Tường giao chạm thân tường này ở giữa (vách)
+      const touch = [[it.x, it.y], [it.a, it.b]].some((p) => {
+        const t = along(p);
+        const o = (p[0] - wall.x) * nx + (p[1] - wall.y) * ny;
+        return t > 0.05 && t < len - 0.05 && o >= minOff - 0.02 && o <= maxOff + 0.02;
+      });
+      if (!touch) return;
+      const poly = getWallCorners(it.x, it.y, it.a, it.b, it.align, it.thickness ?? defaultThickness);
+      if (!poly) return;
+      const al = poly.corners.map(along);
+      out.push({ kind: 'divider', index, start: Math.min(...al), end: Math.max(...al) });
+    }
+  });
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Sửa một dim đoạn [s0, s1] của tường (mé `side`) thành `newValue`:
+ * - đoạn là chính một phần tử (cửa, khối): đổi bề rộng phần tử, giữ mép đầu;
+ * - đoạn khoảng trống kết thúc ở cuối dim: đổi chiều dài tường (như sửa dim tổng);
+ * - đoạn khoảng trống khác: dời phần tử ngay sau đoạn đó (cửa, khối, cột, vách) theo độ chênh.
+ * Không cho phần tử chồng lên phần tử kế tiếp / vượt quá đầu dim. Trả về { items } hoặc { error }.
+ */
+export function setWallSegmentByDim(items, wallIndex, side, s0, s1, newValue, defaultThickness = WALL_THICKNESS) {
+  const wall = items[wallIndex];
+  if (!wall || wall.type !== 'wall') return { error: 'Không tìm thấy tường.' };
+  const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  const ux = (wall.a - wall.x) / len;
+  const uy = (wall.b - wall.y) / len;
+  const [t0, t1] = getWallDimTrimRange(wall, items, defaultThickness, side);
+  const delta = newValue - (s1 - s0);
+  if (Math.abs(delta) < 0.0005) return { items };
+  const eps = 0.012;
+  const els = getWallElements(wall, items, defaultThickness);
+  const shiftItem = (arr, el, d) =>
+    arr.map((it, i) => {
+      if (i !== el.index) return it;
+      if (el.kind === 'block') {
+        const r = el.r;
+        return { ...it, ...makeWallBlock(r.host, { s0: r.s0 + d, s1: r.s1 + d, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: r.depth, mode: r.mode }) };
+      }
+      return { ...it, x: it.x + ux * d, y: it.y + uy * d };
+    });
+
+  // 1. Đoạn chính là một phần tử: đổi bề rộng
+  const self = els.find((e) => Math.abs(e.start - s0) < eps && Math.abs(e.end - s1) < eps && e.kind !== 'divider');
+  if (self) {
+    const next = els.find((e) => e.start >= s1 - eps && e !== self);
+    const limit = next ? next.start : t1;
+    if (s0 + newValue > limit + 0.0005) return { error: 'Bề rộng mới chồng lên phần tử kế bên / vượt quá đầu tường.' };
+    if (self.kind === 'opening') {
+      let it = { ...items[self.index], w: newValue };
+      const seg = getWallOpenings(wall, [it], defaultThickness)[0];
+      if (seg) it = { ...it, x: it.x + ux * (s0 - seg.start), y: it.y + uy * (s0 - seg.start) };
+      return { items: items.map((x, i) => (i === self.index ? it : x)) };
+    }
+    if (self.kind === 'block') {
+      const r = self.r;
+      const it = { ...items[self.index], ...makeWallBlock(r.host, { s0: r.s0, s1: r.s0 + newValue, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: r.depth, mode: r.mode }) };
+      return { items: items.map((x, i) => (i === self.index ? it : x)) };
+    }
+    return { error: 'Không đổi được bề rộng cột bằng dim — hãy đánh dấu lại cột.' };
+  }
+
+  // Phía trước đoạn (phần tử kết thúc ở s0, hoặc đầu dim) — dùng khi phía sau là cột (cố định)
+  const shiftBefore = () => {
+    const prev = [...els].reverse().find((e) => Math.abs(e.end - s0) < eps);
+    if (!prev) {
+      if (s0 > t0 + eps) return { error: 'Không tìm thấy phần tử trước đoạn dim này.' };
+      if (wallEndHeldByColumn(items, wallIndex, true, defaultThickness)) {
+        return { error: 'Hai bên đoạn dim đều cố định (cột) — không đổi được đoạn này.' };
+      }
+      return resizeWallEnd(items, wallIndex, delta, true, defaultThickness);
+    }
+    if (prev.kind === 'column') return { error: 'Hai bên đoạn dim đều là cột (cố định) — không đổi được đoạn này.' };
+    const before = [...els].reverse().find((e) => e.end <= prev.start + eps && e !== prev);
+    const minStart = before ? before.end : t0;
+    if (prev.start - delta < minStart - 0.0005) return { error: 'Dời quá xa: phần tử sẽ chồng lên phần tử phía trước / vượt quá đầu tường.' };
+    if (prev.kind === 'divider') {
+      const moved = moveWallWithConnected(items, prev.index, -ux * delta, -uy * delta, 'keep_angle', defaultThickness);
+      return { items: followTJunctions(items, moved, prev.index, defaultThickness) };
+    }
+    return { items: shiftItem(items, prev, -delta) };
+  };
+
+  // 2. Khoảng trống kết thúc ở cuối dim: đổi chiều dài tường (đầu cuối có cột thì giữ đầu cuối, đổi phía trước)
+  if (s1 >= t1 - eps) {
+    if (wallEndHeldByColumn(items, wallIndex, false, defaultThickness)) return shiftBefore();
+    return resizeWallEnd(items, wallIndex, delta, false, defaultThickness);
+  }
+
+  // 3. Khoảng trống khác: dời phần tử ngay sau đoạn (cột cố định thì dời phần tử phía trước)
+  const target = els.find((e) => Math.abs(e.start - s1) < eps);
+  if (target?.kind === 'column') return shiftBefore();
+  if (!target) return { error: 'Không tìm thấy phần tử sau đoạn dim này.' };
+  const after = els.find((e) => e.start >= target.end - eps && e !== target);
+  const maxEnd = after ? after.start : t1;
+  if (target.end + delta > maxEnd + 0.0005) return { error: 'Dời quá xa: phần tử sẽ chồng lên phần tử kế tiếp / vượt quá đầu tường.' };
+  if (s0 + newValue < s0 - 0.0005 || newValue < 0) return { error: 'Khoảng cách không hợp lệ.' };
+  if (target.kind === 'divider') {
+    const moved = moveWallWithConnected(items, target.index, ux * delta, uy * delta, 'keep_angle', defaultThickness);
+    return { items: followTJunctions(items, moved, target.index, defaultThickness) };
+  }
+  return { items: shiftItem(items, target, delta) };
+}
+
+/**
+ * Điểm bắt khi thêm dim (chế độ Sửa dim): chỉ nhận điểm thật trên bản vẽ —
+ * 'point': góc tường lộ ra (bỏ góc nằm khuất trong thân tường khác), góc cột, góc khối, mép cửa trên mặt tường;
+ * 'edge': điểm trên cạnh mặt tường (có thể kèm thẳng hàng với một góc);
+ * 'infer': giao của hai đường suy ra (thẳng hàng ngang / dọc với hai góc).
+ * Trả về { p, kind } hoặc null nếu không có điểm bắt trong phạm vi.
+ */
+export function findDimSnapPoint(items, p, scale, defaultThickness = WALL_THICKNESS) {
+  const tolP = 12 / scale;
+  const tolE = 9 / scale;
+  const walls = getMiteredWalls(items, defaultThickness);
+  const inside = (pt, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i];
+      const [xj, yj] = poly[j];
+      if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const distSeg = (q, a, b) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy || 1e-12;
+    const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2));
+    return { d: Math.hypot(a[0] + dx * t - q[0], a[1] + dy * t - q[1]), q: [a[0] + dx * t, a[1] + dy * t] };
+  };
+  const hidden = (pt, own) =>
+    walls.some((w) => w !== own && inside(pt, w.corners) && w.corners.every((c, i) => distSeg(pt, c, w.corners[(i + 1) % 4]).d > 0.003));
+  const pts = [];
+  for (const w of walls) for (const c of w.corners) if (!hidden(c, w)) pts.push(c);
+  // Giao điểm cạnh của hai tường (góc lộ ra ở chỗ nối chữ T / chữ thập — không phải góc của tường nào)
+  const segX = (a1, a2, b1, b2) => {
+    const rx = a2[0] - a1[0];
+    const ry = a2[1] - a1[1];
+    const sx = b2[0] - b1[0];
+    const sy = b2[1] - b1[1];
+    const den = rx * sy - ry * sx;
+    if (Math.abs(den) < 1e-9) return null;
+    const qx = b1[0] - a1[0];
+    const qy = b1[1] - a1[1];
+    const t = (qx * sy - qy * sx) / den;
+    const u = (qx * ry - qy * rx) / den;
+    if (t < -1e-6 || t > 1 + 1e-6 || u < -1e-6 || u > 1 + 1e-6) return null;
+    return [a1[0] + rx * t, a1[1] + ry * t];
+  };
+  for (let wi = 0; wi < walls.length; wi++) {
+    for (let wj = wi + 1; wj < walls.length; wj++) {
+      const A = walls[wi].corners;
+      const B = walls[wj].corners;
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          const x = segX(A[i], A[(i + 1) % 4], B[j], B[(j + 1) % 4]);
+          if (x && !walls.some((w) => inside(x, w.corners) && w.corners.every((c, k) => distSeg(x, c, w.corners[(k + 1) % 4]).d > 0.003))) pts.push(x);
+        }
+      }
+    }
+  }
+  for (const it of items) {
+    if (it.type === 'column') {
+      const rad = ((it.angle || 0) * Math.PI) / 180;
+      const cs = Math.cos(rad);
+      const sn = Math.sin(rad);
+      for (const [u, v] of [[0, 0], [it.w, 0], [it.w, it.h], [0, it.h]]) pts.push([it.x + u * cs - v * sn, it.y + u * sn + v * cs]);
+    } else if (it.type === 'wall_block') {
+      const r = resolveWallBlock(it, items, defaultThickness);
+      if (!r) continue;
+      if (r.mode === 'recess') {
+        const [minOff, maxOff] = getWallBodyRange(r.host, defaultThickness);
+        const face = r.side > 0 ? maxOff : minOff;
+        const back = face - r.side * r.depth;
+        for (const sv of [r.s0, r.s1]) for (const o of [face, back]) pts.push([r.host.x + r.ux * sv - r.uy * o, r.host.y + r.uy * sv + r.ux * o]);
+      } else {
+        pts.push(...getBumpFootprint(r, defaultThickness));
+      }
+    }
+  }
+  for (const w of walls) {
+    const [minOff, maxOff] = getWallBodyRange(w.item, defaultThickness);
+    for (const op of getWallOpenings(w.item, items, defaultThickness)) {
+      for (const sv of [op.start, op.end]) for (const o of [minOff, maxOff]) {
+        pts.push([w.item.x + w.u[0] * sv - w.u[1] * o, w.item.y + w.u[1] * sv + w.u[0] * o]);
+      }
+    }
+  }
+  // 1. Điểm
+  let best = null;
+  for (const c of pts) {
+    const d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+    if (d < tolP && (!best || d < best.d)) best = { d, p: c, kind: 'point' };
+  }
+  if (best) return { p: best.p, kind: 'point' };
+  // Đường suy ra: thẳng hàng ngang / dọc với một điểm bắt
+  let ax = null;
+  let ay = null;
+  for (const c of pts) {
+    const dx = Math.abs(c[0] - p[0]);
+    const dy = Math.abs(c[1] - p[1]);
+    if (dx < tolE && (!ax || dx < ax.d)) ax = { d: dx, v: c[0], from: c };
+    if (dy < tolE && (!ay || dy < ay.d)) ay = { d: dy, v: c[1], from: c };
+  }
+  // 2. Cạnh mặt tường (phần lộ ra)
+  let edge = null;
+  for (const w of walls) {
+    for (let i = 0; i < 4; i++) {
+      const a = w.corners[i];
+      const b = w.corners[(i + 1) % 4];
+      const h = distSeg(p, a, b);
+      if (h.d < tolE && !hidden(h.q, w) && (!edge || h.d < edge.d)) edge = { d: h.d, q: h.q, a, b };
+    }
+  }
+  if (edge) {
+    // Trên cạnh + thẳng hàng với một góc: lấy giao của cạnh và đường suy ra
+    const ex = edge.b[0] - edge.a[0];
+    const ey = edge.b[1] - edge.a[1];
+    if (ax && Math.abs(ex) > 1e-6) {
+      const t = (ax.v - edge.a[0]) / ex;
+      if (t >= 0 && t <= 1) return { p: [ax.v, edge.a[1] + ey * t], kind: 'edge', infer: ax.from };
+    }
+    if (ay && Math.abs(ey) > 1e-6) {
+      const t = (ay.v - edge.a[1]) / ey;
+      if (t >= 0 && t <= 1) return { p: [edge.a[0] + ex * t, ay.v], kind: 'edge', infer: ay.from };
+    }
+    return { p: edge.q, kind: 'edge' };
+  }
+  // Không nhận điểm ảo (giao của hai đường dóng không nằm trên vật thể nào)
+  return null;
+}
+
+/**
+ * Sau khi dời tường `wallIndex`: các tường có đầu chạm vào giữa thân tường đó (nối chữ T, VD vách ngăn) được
+ * kéo dài / rút ngắn theo hướng của chính chúng tới vị trí mới của tường, để không bị hở.
+ */
+function followTJunctions(before, after, wallIndex, defaultThickness = WALL_THICKNESS) {
+  const oldW = before[wallIndex];
+  const newW = after[wallIndex];
+  const ol = Math.hypot(oldW.a - oldW.x, oldW.b - oldW.y);
+  const nl = Math.hypot(newW.a - newW.x, newW.b - newW.y);
+  if (ol < 1e-6 || nl < 1e-6) return after;
+  const oux = (oldW.a - oldW.x) / ol;
+  const ouy = (oldW.b - oldW.y) / ol;
+  const nux = (newW.a - newW.x) / nl;
+  const nuy = (newW.b - newW.y) / nl;
+  const tol = (oldW.thickness ?? defaultThickness) / 2 + 0.01;
+  const onOld = (p) => {
+    const t = (p[0] - oldW.x) * oux + (p[1] - oldW.y) * ouy;
+    const d = Math.abs((p[0] - oldW.x) * -ouy + (p[1] - oldW.y) * oux);
+    return t > 0.01 && t < ol - 0.01 && d <= tol;
+  };
+  return after.map((w, i) => {
+    if (i === wallIndex || w.type !== 'wall' || before[i] !== w) return w;
+    const wl = Math.hypot(w.a - w.x, w.b - w.y);
+    if (wl < 1e-6) return w;
+    const dx = (w.a - w.x) / wl;
+    const dy = (w.b - w.y) / wl;
+    if (Math.abs(dx * nuy - dy * nux) < 0.2) return w;
+    let next = w;
+    for (const [kx, ky] of [['x', 'y'], ['a', 'b']]) {
+      const p = [w[kx], w[ky]];
+      if (!onOld(p)) continue;
+      // Khoảng lệch của đầu tường so với trục tường cũ giữ nguyên trên tường mới
+      const offOld = (p[0] - oldW.x) * -ouy + (p[1] - oldW.y) * oux;
+      const hit = intersectLines(p, [dx, dy], [newW.x + -nuy * offOld, newW.y + nux * offOld], [nux, nuy]);
+      if (hit) next = { ...next, [kx]: hit[0], [ky]: hit[1] };
+    }
+    return next;
+  });
+}
+
+/**
+ * Cột đánh dấu tại điểm p trên tường (chế độ "Cột" khi vẽ tường):
+ * - p nằm ở chỗ giao của hai tường (góc chữ L, chữ T, chữ thập): cột phủ đúng phần giao, kích thước
+ *   = chiều dày tường này × chiều dày tường kia (tường dày bằng nhau thì cột vuông);
+ * - p ở đoạn tường thẳng: cột vuông cạnh = chiều dày tường, tâm tại p (không vượt khỏi hai đầu tường).
+ * Trả về đối tượng { type: 'column', x, y (góc), angle, w (dọc tường), h (ngang tường) } hoặc null.
+ */
+export function findColumnAt(items, p, defaultThickness = WALL_THICKNESS) {
+  const infos = items
+    .map((wall, index) => {
+      if (wall.type !== 'wall') return null;
+      const dx = wall.a - wall.x;
+      const dy = wall.b - wall.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-6) return null;
+      const ux = dx / len;
+      const uy = dy / len;
+      const [minOff, maxOff] = getWallBodyRange(wall, defaultThickness);
+      const along = (p[0] - wall.x) * ux + (p[1] - wall.y) * uy;
+      const off = (p[0] - wall.x) * -uy + (p[1] - wall.y) * ux;
+      const outBand = off < minOff ? minOff - off : off > maxOff ? off - maxOff : 0;
+      const outLen = along < 0 ? -along : along > len ? along - len : 0;
+      return { wall, index, len, ux, uy, nx: -uy, ny: ux, minOff, maxOff, t: maxOff - minOff, along, off, dist: Math.hypot(outBand, outLen) };
+    })
+    .filter(Boolean);
+  const A = infos.filter((w) => w.dist <= 0.08).sort((a, b) => a.dist - b.dist)[0];
+  if (!A) return null;
+
+  // Giao với tường không song song: khoảng s trên trục A nằm trong dải thân tường B
+  let best = null;
+  for (const B of infos) {
+    if (B === A) continue;
+    const k = A.ux * B.nx + A.uy * B.ny;
+    if (Math.abs(k) < 0.3) continue;
+    const off0 = (A.wall.x - B.wall.x) * B.nx + (A.wall.y - B.wall.y) * B.ny;
+    const sA = (B.minOff - off0) / k;
+    const sB = (B.maxOff - off0) / k;
+    const s0 = Math.min(sA, sB);
+    const s1 = Math.max(sA, sB);
+    if (s1 < -A.t || s0 > A.len + A.t) continue;
+    // Tường B phải thật sự chạm tới chỗ giao
+    const mid = (s0 + s1) / 2;
+    const midOffA = (A.minOff + A.maxOff) / 2;
+    const qx = A.wall.x + A.ux * mid + A.nx * midOffA;
+    const qy = A.wall.y + A.uy * mid + A.ny * midOffA;
+    const alongB = (qx - B.wall.x) * B.ux + (qy - B.wall.y) * B.uy;
+    if (alongB < -A.t || alongB > B.len + A.t) continue;
+    // Điểm chọn ở gần chỗ giao (trong phạm vi chiều dày)
+    const gap = A.along < s0 ? s0 - A.along : A.along > s1 ? A.along - s1 : 0;
+    if (gap > Math.max(A.t, B.t) * 0.6) continue;
+    if (!best || gap < best.gap) best = { gap, s0, s1 };
+  }
+
+  let s0;
+  let s1;
+  if (best) {
+    s0 = best.s0;
+    s1 = best.s1;
+  } else {
+    const side = Math.min(A.t, A.len);
+    s0 = Math.max(0, Math.min(A.len - side, A.along - side / 2));
+    s1 = s0 + side;
+  }
+  let o0 = A.minOff;
+  let o1 = A.maxOff;
+  const toA = ([px, py]) => [(px - A.wall.x) * A.ux + (py - A.wall.y) * A.uy, (px - A.wall.x) * A.nx + (py - A.wall.y) * A.ny];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const it of items) {
+      if (it.type !== 'wall_block' || it.mode === 'recess') continue;
+      const r = resolveWallBlock(it, items, defaultThickness);
+      if (!r) continue;
+      const pts = getBumpFootprint(r, defaultThickness).map(toA);
+      const bs0 = Math.min(...pts.map((q) => q[0]));
+      const bs1 = Math.max(...pts.map((q) => q[0]));
+      const bo0 = Math.min(...pts.map((q) => q[1]));
+      const bo1 = Math.max(...pts.map((q) => q[1]));
+      const eps = 0.012;
+      // Chỉ gộp khối chạm / chồng lên cột ở cả hai trục (kề sát, không cách)
+      if (bs1 < s0 - eps || bs0 > s1 + eps || bo1 < o0 - eps || bo0 > o1 + eps) continue;
+      s0 = Math.min(s0, bs0);
+      s1 = Math.max(s1, bs1);
+      o0 = Math.min(o0, bo0);
+      o1 = Math.max(o1, bo1);
+    }
+  }
+  const w = s1 - s0;
+  const h = o1 - o0;
+  if (w < 0.01 || h < 0.01) return null;
+  return {
+    type: 'column',
+    label: 'Cột',
+    x: A.wall.x + A.ux * s0 + A.nx * o0,
+    y: A.wall.y + A.uy * s0 + A.ny * o0,
+    angle: (Math.atan2(A.uy, A.ux) * 180) / Math.PI,
+    w,
+    h,
+  };
+}
+
+/** Tạo dữ liệu khối tường từ tường chủ + vị trí dọc tường / cao độ / mặt tường. */
+export function makeWallBlock(host, { s0, s1, zBot, zTop, side, depth, mode }) {
+  const dx = host.a - host.x;
+  const dy = host.b - host.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const a = Math.min(s0, s1);
+  const b = Math.max(s0, s1);
+  return {
+    type: 'wall_block',
+    mode: mode === 'recess' ? 'recess' : 'bump',
+    label: mode === 'recess' ? 'Khối lõm' : 'Khối lồi',
+    x: host.x + ux * a,
+    y: host.y + uy * a,
+    angle: (Math.atan2(uy, ux) * 180) / Math.PI,
+    w: b - a,
+    zBot: Math.min(zBot, zTop),
+    h: Math.abs(zTop - zBot),
+    depth,
+    nx: -uy * side,
+    ny: ux * side,
+  };
+}
+
+/**
+ * Tìm dải tọa độ Y cục bộ [minV, maxV] của đoạn tường nằm dưới cửa đi (để xóa đúng thân tường
+ * và vẽ khuôn cửa 2 bên khít với 2 mép tường). Trả về mặc định quanh tim nếu không nằm trên tường.
+ */
+export function getDoorWallBand(door, items, defaultThickness = WALL_THICKNESS) {
+  const [w] = getItemSize(door);
+  const rad = (door.angle * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const vx = -uy;
+  const vy = ux;
+
+  for (const item of items) {
+    if (item.type !== 'wall') continue;
+    const t = item.thickness ?? defaultThickness;
+    const poly = getWallCorners(item.x, item.y, item.a, item.b, item.align, t);
+    if (!poly) continue;
+
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+
+    for (const [cx, cy] of poly.corners) {
+      const dx = cx - door.x;
+      const dy = cy - door.y;
+      const u = dx * ux + dy * uy;
+      const v = dx * vx + dy * vy;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+
+    const overlapsX = maxU >= -0.05 && minU <= w + 0.05;
+    const nearY = minV <= t + 0.03 && maxV >= -(t + 0.03);
+    const aligned = maxV - minV <= t + 0.05;
+
+    if (overlapsX && nearY && aligned) {
+      return [minV, maxV];
+    }
+  }
+
+  return [-defaultThickness / 2, defaultThickness / 2];
+}
+
+/** Lấy kích thước [dài, rộng] thực tế của một đối tượng ký hiệu. */
+export function getItemSize(item) {
+  if (item.w != null && item.h != null) return [item.w, item.h];
+  const [defaultW, defaultH] = SYMBOLS[item.type] || [0.4, 0.4];
+  return [item.w ?? defaultW, item.h ?? defaultH];
+}
+
+/**
+ * Khung bao (trục ngang / đứng) của model đặt trên mặt đứng sau khi xoay: model vẽ từ góc (x, y) rồi xoay
+ * quanh góc đó theo `angle`, nên khi xoay 90° khung thật lệch khỏi (x, y, w, h). Dùng cho dim 4 hướng.
+ */
+export function getElevationItemBox(item) {
+  const [w, h] = getItemSize(item);
+  const rad = ((item.angle || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const x0 = item.x ?? 0;
+  const y0 = item.y ?? 0;
+  const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) => [x0 + u * cos - v * sin, y0 + u * sin + v * cos]);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/**
+ * Phân tích chuỗi kích thước người dùng nhập theo chế độ vẽ và đơn vị hiện tại (`m`, `cm`, `mm`).
+ * Kết quả trả về luôn được quy đổi về mét nội bộ.
+ */
+export function parseDrawingSize(mode, rawValue, unit = 'm') {
+  const text = String(rawValue ?? '').trim().replaceAll(',', '.');
+
+  if (mode === 'wall') {
+    if (!text || /[x*×]/i.test(text) || !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) {
+      throw Error('Tường chỉ nhập một giá trị chiều dài.');
+    }
+    const length = unitToMeters(Number(text), unit);
+    if (!(length > 0 && length <= 1000)) {
+      throw Error('Chiều dài quy đổi phải lớn hơn 0 và tối đa 1000 m.');
+    }
+    return { length };
+  }
+
+  const parts = text.split(/\s*[x*×]\s*/i);
+  if (parts.length !== 2 || parts.some((p) => !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(p))) {
+    throw Error('Nhập kích thước dạng Dài x Rộng.');
+  }
+
+  const w = unitToMeters(Number(parts[0]), unit);
+  const h = unitToMeters(Number(parts[1]), unit);
+  if (!(w > 0 && w <= 1000 && h > 0 && h <= 1000)) {
+    throw Error('Dài và rộng quy đổi phải lớn hơn 0 và tối đa 1000 m.');
+  }
+  return { w, h };
+}
+
+/** Phân tích kích thước an toàn để hiển thị bản xem trước (không ném lỗi khi đang gõ). */
+export function getPreviewSize(mode, rawValue, unit = 'm') {
+  try {
+    return parseDrawingSize(mode, rawValue, unit);
+  } catch {
+    if (SYMBOLS[mode]) {
+      const [w, h] = SYMBOLS[mode];
+      return { w, h };
+    }
+    return null;
+  }
+}
+
+function closestPointOnSegment(point, a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return [a[0], a[1]];
+  const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lenSq));
+  return [a[0] + t * dx, a[1] + t * dy];
+}
+
+/**
+ * Tìm điểm bắt dính gần nhất trong bán kính ~12 px:
+ * - Ưu tiên 4 góc của mỗi tường và điểm neo các model.
+ * - Bắt dính lên cả 4 cạnh xung quanh thân tường (mép ngoài, mép trong, 2 đầu) để đặt model khít tường.
+ */
+export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL_THICKNESS) {
+  const maxDist = 12 / scale;
+  let bestVertex = null;
+  let bestVertexDist = maxDist;
+  let bestEdge = null;
+  let bestEdgeDist = maxDist;
+
+  const checkVertex = (pt) => {
+    const dist = Math.hypot(pt[0] - point[0], pt[1] - point[1]);
+    if (dist <= bestVertexDist) {
+      bestVertexDist = dist;
+      bestVertex = [pt[0], pt[1]];
+    }
+  };
+
+  // 1. Bắt điểm theo tất cả các góc tường tự hoàn thiện (góc vát nối + mép tường)
+  const miteredWalls = getMiteredWalls(items, defaultThickness);
+  for (const w of miteredWalls) {
+    for (const corner of w.corners) checkVertex(corner);
+    for (let i = 0; i < 4; i++) {
+      const edgePt = closestPointOnSegment(point, w.corners[i], w.corners[(i + 1) % 4]);
+      const dist = Math.hypot(edgePt[0] - point[0], edgePt[1] - point[1]);
+      if (dist <= bestEdgeDist) {
+        bestEdgeDist = dist;
+        bestEdge = edgePt;
+      }
+    }
+  }
+
+  for (const item of items) {
+    if (item.type === 'wall') {
+      checkVertex([item.x, item.y]);
+      checkVertex([item.a, item.b]);
+      checkVertex([(item.x + item.a) / 2, (item.y + item.b) / 2]);
+      const poly = getWallCorners(
+        item.x,
+        item.y,
+        item.a,
+        item.b,
+        item.align,
+        item.thickness ?? defaultThickness
+      );
+      if (poly) {
+        for (const corner of poly.corners) checkVertex(corner);
+      }
+    } else {
+      // 2. Bắt điểm theo 4 điểm góc + tâm của model
+      const [w, h] = getItemSize(item);
+      const top = item.type === 'window' ? -h / 2 : 0;
+      const rad = ((item.angle || 0) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const localPts = [
+        [0, top],
+        [w, top],
+        [w, top + h],
+        [0, top + h],
+        [w / 2, top + h / 2],
+      ];
+      for (const [u, v] of localPts) {
+        checkVertex([item.x + u * cos - v * sin, item.y + u * sin + v * cos]);
+      }
+    }
+  }
+
+  return bestVertex || bestEdge;
+}
+
+/** Làm tròn tọa độ theo bước lưới khi chế độ bắt điểm bật. */
+export function snapPoint(point, enabled, step = VIEWPORT_CONFIG.snapStep) {
+  if (!enabled) return point;
+  const s = Math.max(0.005, step || VIEWPORT_CONFIG.snapStep);
+  return point.map((value) => Math.round(value / s) * s);
+}
+
+/** Tính vector hướng đơn vị từ `start` tới `target`, hoặc trả về null nếu trùng điểm. */
+export function getDirectionVector(start, target) {
+  if (!start || !target) return null;
+  const dx = target[0] - start[0];
+  const dy = target[1] - start[1];
+  const len = Math.hypot(dx, dy);
+  return len < 0.001 ? null : [dx / len, dy / len];
+}
+
+/** Đổi vector hướng [dx, dy] sang góc xoay độ [0, 360). */
+export function directionToAngle(dir) {
+  if (!dir) return 0;
+  const deg = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
+  return ((deg % 360) + 360) % 360;
+}
+
+/** Chiếu điểm `point` lên tia xuất phát từ `start` theo hướng đơn vị `dir`. */
+export function projectPointOnRay(start, point, dir) {
+  const dx = point[0] - start[0];
+  const dy = point[1] - start[1];
+  const proj = Math.max(0, dx * dir[0] + dy * dir[1]);
+  return [start[0] + dir[0] * proj, start[1] + dir[1] * proj];
+}
+
+/** Tính hình chữ nhật bao quanh toàn bộ bản vẽ: [minX, minY, maxX, maxY]. */
+export function getPlanBounds(items, defaultThickness = WALL_THICKNESS) {
+  const points = items.flatMap((item) => {
+    if (item.type === 'wall_item' || item.type === 'wall_block' || item.type === 'dimension') return [];
+    if (item.type === 'wall') {
+      const wall = getWallCorners(
+        item.x,
+        item.y,
+        item.a,
+        item.b,
+        item.align,
+        item.thickness ?? defaultThickness
+      );
+      return wall ? wall.corners : [[item.x, item.y], [item.a, item.b]];
+    }
+
+    const [w, h] = getItemSize(item);
+    const rad = (item.angle * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const top = item.type === 'window' ? -h / 2 : 0;
+
+    return [
+      [0, top],
+      [w, top],
+      [0, top + h],
+      [w, top + h],
+    ].map(([u, v]) => [
+      item.x + u * cos - v * sin,
+      item.y + u * sin + v * cos,
+    ]);
+  });
+
+  if (!points.length) return [0, 0, 8, 6];
+
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+/** Kiểm tra điểm (px, py) có chạm vào một đối tượng với sai số pad hay không. */
+function hitTestItem(item, px, py, pad) {
+  const dx = px - item.x;
+  const dy = py - item.y;
+
+  if (item.type === 'wall') {
+    const a = item.a - item.x;
+    const b = item.b - item.y;
+    const lenSq = a * a + b * b;
+    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, (dx * a + dy * b) / lenSq));
+    const wallPad = pad + WALL_THICKNESS;
+    return Math.hypot(dx - a * t, dy - b * t) < wallPad;
+  }
+
+  const rad = (item.angle * Math.PI) / 180;
+  const u = dx * Math.cos(rad) + dy * Math.sin(rad);
+  const v = -dx * Math.sin(rad) + dy * Math.cos(rad);
+  const [w, h] = getItemSize(item);
+  const top = item.type === 'window' ? -h / 2 : 0;
+
+  return u >= -pad && v >= top - pad && u <= w + pad && v <= top + h + pad;
+}
+
+/** Tìm chỉ số của đối tượng trên cùng tại tọa độ (px, py), trả về -1 nếu không trúng. */
+export function findSelectedIndex(items, px, py, scale, activeWallIndex = -1) {
+  const pad = 10 / scale;
+  if (activeWallIndex >= 0) {
+    return items.findLastIndex(
+      (item) =>
+        item.type === 'wall_item' &&
+        item.wallIndex === activeWallIndex &&
+        hitTestItem(item, px, py, pad)
+    );
+  }
+  return items.findLastIndex(
+    (item) => item.type !== 'wall_item' && item.type !== 'wall_block' && item.type !== 'dimension' && hitTestItem(item, px, py, pad)
+  );
+}
+
+/** Bước góc xoay (độ) cho phép theo từng loại đối tượng: tường = 0, cửa đi = 180, còn lại = 90. */
+export function getRotateStep(type) {
+  if (type === 'wall') return 0;
+  if (type === 'door') return 180;
+  return 90;
+}
+
+/** Tính 5 điểm xoay (4 góc và 1 tâm) của đối tượng ký hiệu trong tọa độ thế giới. */
+export function getSymbolRotatePivots(item) {
+  if (!item || item.type === 'wall' || (!SYMBOLS[item.type] && item.type !== 'construction' && item.type !== 'wall_item' && !String(item.type).startsWith('custom:'))) return [];
+  const [w, h] = getItemSize(item);
+  const top = item.type === 'window' ? -h / 2 : 0;
+  const rad = (item.angle * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const localPivots = [
+    [0, top],
+    [w, top],
+    [w, top + h],
+    [0, top + h],
+    [w / 2, top + h / 2],
+  ];
+
+  return localPivots.map(([u, v]) => [
+    item.x + u * cos - v * sin,
+    item.y + u * sin + v * cos,
+  ]);
+}
+
+/** Xoay đối tượng ký hiệu quanh điểm neo `pivot` một góc `deltaDeg` độ. */
+export function rotateItemAroundPivot(item, pivot, deltaDeg) {
+  const rad = (deltaDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = item.x - pivot[0];
+  const dy = item.y - pivot[1];
+
+  return {
+    ...item,
+    x: pivot[0] + dx * cos - dy * sin,
+    y: pivot[1] + dx * sin + dy * cos,
+    angle: (((item.angle + deltaDeg) % 360) + 360) % 360,
+  };
+}
+
+function getPolygonAxes(corners) {
+  const axes = [];
+  for (let i = 0; i < corners.length; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % corners.length];
+    const ex = b[0] - a[0];
+    const ey = b[1] - a[1];
+    const len = Math.hypot(ex, ey);
+    if (len > 1e-8) {
+      axes.push([-ey / len, ex / len]);
+    }
+  }
+  return axes;
+}
+
+function projectPolygon(corners, axis) {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const [x, y] of corners) {
+    const p = x * axis[0] + y * axis[1];
+    if (p < min) min = p;
+    if (p > max) max = p;
+  }
+  return [min, max];
+}
+
+function sweepPolygons(movingCorners, targetCorners, ux, uy) {
+  const axes = [...getPolygonAxes(movingCorners), ...getPolygonAxes(targetCorners)];
+  let maxEnter = -Infinity;
+  let minExit = Infinity;
+
+  for (const axis of axes) {
+    const [mMin, mMax] = projectPolygon(movingCorners, axis);
+    const [tMin, tMax] = projectPolygon(targetCorners, axis);
+    const v = ux * axis[0] + uy * axis[1];
+
+    if (Math.abs(v) < 1e-9) {
+      if (mMax <= tMin + 1e-6 || tMax <= mMin + 1e-6) {
+        return null;
+      }
+      continue;
+    }
+
+    const t0 = (tMin - mMax) / v;
+    const t1 = (tMax - mMin) / v;
+    const enter = Math.min(t0, t1);
+    const exit = Math.max(t0, t1);
+
+    if (enter > maxEnter) maxEnter = enter;
+    if (exit < minExit) minExit = exit;
+    if (maxEnter > minExit) return null;
+  }
+
+  return { enter: maxEnter, exit: minExit };
+}
+
+/**
+ * Giới hạn vector dịch chuyển (dx, dy) của model để không nằm đè vào các bức tường;
+ * - Nếu bật `snapRadius > 0`, tự bắt dính sát mép tường khi lại gần.
+ * - Nếu bật `allowCross = true` và người dùng kéo quá hẳn sang mặt bên kia của tường (`dist >= hit.exit`),
+ *   cho phép model đi qua tường sang phía bên kia (từ trong ra ngoài hoặc từ ngoài vào trong).
+ */
+export function clampMoveAgainstWalls(
+  item,
+  dx,
+  dy,
+  items,
+  defaultThickness = WALL_THICKNESS,
+  snapRadius = 0,
+  allowCross = false
+) {
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-7) return { dx: 0, dy: 0, clamped: false, snapped: false };
+
+  // Chỉ giới hạn các model nội thất / cầu thang (tường, cửa đi, cửa sổ được phép nằm trên tường)
+  if (item.type === 'wall' || item.type === 'door' || item.type === 'window') {
+    return { dx, dy, clamped: false, snapped: false };
+  }
+
+  const movingCorners = getSymbolRotatePivots(item).slice(0, 4);
+  if (movingCorners.length !== 4) return { dx, dy, clamped: false, snapped: false };
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+
+  const miteredWalls = getMiteredWalls(items, defaultThickness);
+  const hits = [];
+  for (const wall of miteredWalls) {
+    const hit = sweepPolygons(movingCorners, wall.corners, ux, uy);
+    if (!hit) continue;
+    if (hit.enter >= -1e-4 && hit.exit > 1e-5) {
+      hits.push({ enter: Math.max(0, hit.enter), exit: hit.exit });
+    }
+  }
+
+  let maxAllowed = dist;
+  let clamped = false;
+  let snapTarget = null;
+
+  for (const hit of hits) {
+    if (allowCross && dist >= hit.exit - 1e-5) {
+      // Kéo quá hẳn sang mặt bên kia của tường: cho phép đi qua, bắt dính nếu vừa qua sát mép
+      if (
+        snapRadius > 0 &&
+        dist <= hit.exit + snapRadius &&
+        (snapTarget === null || hit.exit > snapTarget)
+      ) {
+        snapTarget = hit.exit;
+      }
+      continue;
+    }
+
+    if (hit.enter < maxAllowed) {
+      maxAllowed = hit.enter;
+      clamped = true;
+    } else if (
+      snapRadius > 0 &&
+      hit.enter >= dist &&
+      hit.enter <= dist + snapRadius &&
+      (snapTarget === null || hit.enter < snapTarget)
+    ) {
+      snapTarget = hit.enter;
+    }
+  }
+
+  // Đảm bảo điểm dừng cuối không bị kẹt bên trong bất kỳ tường nào đã cho phép đi qua trước đó
+  if (clamped) {
+    for (const hit of hits) {
+      if (maxAllowed > hit.enter + 1e-5 && maxAllowed < hit.exit - 1e-5) {
+        maxAllowed = hit.enter;
+      }
+    }
+  }
+
+  if (!clamped && snapTarget !== null) {
+    return { dx: ux * snapTarget, dy: uy * snapTarget, clamped: false, snapped: true };
+  }
+
+  return { dx: ux * maxAllowed, dy: uy * maxAllowed, clamped, snapped: false };
+}
+
+function isPointInsideWalls(px, py, walls) {
+  let inside = false;
+  for (const w of walls) {
+    const y1 = w.y;
+    const y2 = w.b;
+    if ((y1 > py) === (y2 > py)) continue;
+    const xIntersect = w.x + ((py - y1) * (w.a - w.x)) / (y2 - y1);
+    if (px < xIntersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Xác định hướng đặt đường dim ưu tiên quay ra ngoài công trình (+1 theo normal hoặc -1),
+ * bất kể tường được vẽ ở chế độ Ngoài (Ng) hay Trong (Tr).
+ */
+export function getOutwardWallSign(wallItem, items) {
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return 1;
+
+  const nx = -dy / len;
+  const ny = dx / len;
+  const mx = (wallItem.x + wallItem.a) / 2;
+  const my = (wallItem.y + wallItem.b) / 2;
+
+  const walls = items.filter((it) => it.type === 'wall');
+  const probeDist = 0.35;
+  const inPlus = isPointInsideWalls(mx + nx * probeDist, my + ny * probeDist, walls);
+  const inMinus = isPointInsideWalls(mx - nx * probeDist, my - ny * probeDist, walls);
+
+  if (!inPlus && inMinus) return 1;
+  if (inPlus && !inMinus) return -1;
+
+  // Tường ngăn bên trong hoặc nét hở: hướng ra xa tâm tổng thể của các tường
+  let cx = 0;
+  let cy = 0;
+  for (const w of walls) {
+    cx += (w.x + w.a) / 2;
+    cy += (w.y + w.b) / 2;
+  }
+  if (walls.length) {
+    cx /= walls.length;
+    cy /= walls.length;
+  }
+  return (mx - cx) * nx + (my - cy) * ny >= 0 ? 1 : -1;
+}
+
+/**
+ * Hút sát model vào mép tường gần nhất (theo X hoặc Y) trong bán kính `snapRadius`
+ * mà không gây chồng lấn vào bất kỳ bức tường nào.
+ */
+export function snapItemToWallFaces(item, items, defaultThickness = WALL_THICKNESS, snapRadius = 0.15) {
+  if (item.type === 'wall' || item.type === 'door' || item.type === 'window') return item;
+  const miteredWalls = getMiteredWalls(items, defaultThickness);
+  const corners = getSymbolRotatePivots(item).slice(0, 4);
+  if (corners.length !== 4) return item;
+
+  let mMinX = Infinity, mMaxX = -Infinity, mMinY = Infinity, mMaxY = -Infinity;
+  for (const [cx, cy] of corners) {
+    if (cx < mMinX) mMinX = cx;
+    if (cx > mMaxX) mMaxX = cx;
+    if (cy < mMinY) mMinY = cy;
+    if (cy > mMaxY) mMaxY = cy;
+  }
+
+  let bestDx = 0;
+  let bestDxDist = snapRadius;
+  let bestDy = 0;
+  let bestDyDist = snapRadius;
+
+  for (const w of miteredWalls) {
+    let wMinX = Infinity, wMaxX = -Infinity, wMinY = Infinity, wMaxY = -Infinity;
+    for (const [cx, cy] of w.corners) {
+      if (cx < wMinX) wMinX = cx;
+      if (cx > wMaxX) wMaxX = cx;
+      if (cy < wMinY) wMinY = cy;
+      if (cy > wMaxY) wMaxY = cy;
+    }
+
+    // Nếu chiếu Y chồng lấn -> xét bắt dính theo trục X
+    if (mMaxY > wMinY + 0.01 && mMinY < wMaxY - 0.01) {
+      for (const delta of [wMinX - mMaxX, wMaxX - mMinX]) {
+        if (Math.abs(delta) > 1e-5 && Math.abs(delta) < bestDxDist) {
+          bestDxDist = Math.abs(delta);
+          bestDx = delta;
+        }
+      }
+    }
+
+    // Nếu chiếu X chồng lấn -> xét bắt dính theo trục Y
+    if (mMaxX > wMinX + 0.01 && mMinX < wMaxX - 0.01) {
+      for (const delta of [wMinY - mMaxY, wMaxY - mMinY]) {
+        if (Math.abs(delta) > 1e-5 && Math.abs(delta) < bestDyDist) {
+          bestDyDist = Math.abs(delta);
+          bestDy = delta;
+        }
+      }
+    }
+  }
+
+  if (bestDx === 0 && bestDy === 0) return item;
+
+  let candidate = { ...item };
+  if (bestDx !== 0) {
+    const checkX = clampMoveAgainstWalls(candidate, bestDx, 0, items, defaultThickness, 0, false);
+    if (!checkX.clamped) candidate.x += bestDx;
+  }
+  if (bestDy !== 0) {
+    const checkY = clampMoveAgainstWalls(candidate, 0, bestDy, items, defaultThickness, 0, false);
+    if (!checkY.clamped) candidate.y += bestDy;
+  }
+  return candidate;
+}
+
+/**
+ * Tìm khoảng cắt tỉa [trimStart, trimEnd] cho đường dim của một bức tường khi có vách tường ngăn
+ * vuông góc chạm vào đầu hoặc cuối tường (để chân dim bắt đúng mép tường tương ứng).
+ */
+/**
+ * Khoảng ghi dim tổng của tường dọc trục (tính từ điểm đầu tường). Người dùng có thể kéo chân dim tới vị trí
+ * khác (chế độ Sửa dim): lưu ở `dimStart` / `dimEnd` của tường và được ưu tiên.
+ */
+export function getWallDimTrimRange(wallItem, items, defaultThickness = WALL_THICKNESS, side = null) {
+  const [a, b] = getWallDimTrimRangeAuto(wallItem, items, defaultThickness);
+  // Mỗi mé tường có khoảng dim riêng (`dimRange[side]`); `dimStart` / `dimEnd` (bản cũ) chỉ áp cho mé chính
+  let o = side != null ? wallItem.dimRange?.[side] : null;
+  if (!o && (Number.isFinite(wallItem.dimStart) || Number.isFinite(wallItem.dimEnd))) {
+    const base = getOutwardWallSign(wallItem, items);
+    const main = wallItem.dimFlip ? -base : base;
+    if (side == null || side === main) o = { start: wallItem.dimStart, end: wallItem.dimEnd };
+  }
+  const s0 = Number.isFinite(o?.start) ? o.start : a;
+  const s1 = Number.isFinite(o?.end) ? o.end : b;
+  return s0 <= s1 ? [s0, s1] : [s1, s0];
+}
+
+function getWallDimTrimRangeAuto(wallItem, items, defaultThickness = WALL_THICKNESS) {
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [0, 0];
+
+  const ux = dx / len;
+  const uy = dy / len;
+  let trimStart = 0;
+  let trimEnd = len;
+  const eps = 0.005;
+
+  for (const other of items) {
+    if (other === wallItem || other.type !== 'wall') continue;
+    const odx = other.a - other.x;
+    const ody = other.b - other.y;
+    const olen = Math.hypot(odx, ody);
+    if (olen < 1e-6) continue;
+
+    // Chỉ xét tường gần vuông góc (tường ngăn / tường giao góc)
+    const dot = Math.abs((ux * odx + uy * ody) / olen);
+    if (dot > 0.25) continue;
+
+    const poly = getWallCorners(
+      other.x,
+      other.y,
+      other.a,
+      other.b,
+      other.align,
+      other.thickness ?? defaultThickness
+    );
+    if (!poly) continue;
+
+    // Chiếu 4 góc của tường `other` lên trục u của `wallItem`
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let touchesStart = false;
+    let touchesEnd = false;
+
+    for (const [cx, cy] of poly.corners) {
+      const u = (cx - wallItem.x) * ux + (cy - wallItem.y) * uy;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+    }
+
+    // Kiểm tra xem `other` có thực sự giao với đầu `start` hoặc `end` của `wallItem` không
+    const startDist = Math.min(
+      Math.hypot(other.x - wallItem.x, other.y - wallItem.y),
+      Math.hypot(other.a - wallItem.x, other.b - wallItem.y)
+    );
+    const endDist = Math.min(
+      Math.hypot(other.x - wallItem.a, other.y - wallItem.b),
+      Math.hypot(other.a - wallItem.a, other.b - wallItem.b)
+    );
+
+    if (startDist <= eps) touchesStart = true;
+    if (endDist <= eps) touchesEnd = true;
+
+    if (touchesStart && minU <= eps && maxU > trimStart && maxU < len * 0.45) {
+      trimStart = maxU;
+    }
+    if (touchesEnd && maxU >= len - eps && minU < trimEnd && minU > len * 0.55) {
+      trimEnd = minU;
+    }
+  }
+
+  return trimEnd > trimStart + 0.01 ? [trimStart, trimEnd] : [0, len];
+}
+
+/**
+ * Kiểm tra xem cửa đi/cửa sổ có đang gắn trên đoạn tường `wallItem` hay không.
+ */
+function isOpeningOnWall(item, wallItem, defaultThickness = WALL_THICKNESS) {
+  if (item.type !== 'door' && item.type !== 'window') return false;
+  const dx = wallItem.a - wallItem.x;
+  const dy = wallItem.b - wallItem.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return false;
+
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+  const t = wallItem.thickness ?? defaultThickness;
+
+  let minOff = -t / 2;
+  let maxOff = t / 2;
+  if (wallItem.align === 'outer') {
+    minOff = -t;
+    maxOff = 0;
+  } else if (wallItem.align === 'inner') {
+    minOff = 0;
+    maxOff = t;
+  }
+
+  const [w] = getItemSize(item);
+  const rad = (item.angle * Math.PI) / 180;
+  const ox = Math.cos(rad);
+  const oy = Math.sin(rad);
+  if (Math.abs(ux * ox + uy * oy) < 0.9) return false;
+
+  const n1 = (item.x - wallItem.x) * nx + (item.y - wallItem.y) * ny;
+  if (n1 < minOff - 0.08 || n1 > maxOff + 0.08) return false;
+
+  const t1 = (item.x - wallItem.x) * ux + (item.y - wallItem.y) * uy;
+  const t2 = (item.x + w * ox - wallItem.x) * ux + (item.y + w * oy - wallItem.y) * uy;
+  const start = Math.max(0, Math.min(t1, t2));
+  const end = Math.min(len, Math.max(t1, t2));
+  return end - start > 0.05;
+}
+
+/**
+ * Tìm tường gần nhất với điểm (px, py) và trả về thông số hình học của tường đó.
+ */
+function findNearestWallInfo(point, items, defaultThickness = WALL_THICKNESS) {
+  let best = null;
+  let bestDist = Infinity;
+
+  for (const wall of items) {
+    if (wall.type !== 'wall') continue;
+    const dx = wall.a - wall.x;
+    const dy = wall.b - wall.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) continue;
+
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const t = wall.thickness ?? defaultThickness;
+
+    const rawU = (point[0] - wall.x) * ux + (point[1] - wall.y) * uy;
+    const clampedU = Math.max(0, Math.min(len, rawU));
+    const projPt = [wall.x + ux * clampedU, wall.y + uy * clampedU];
+    const dist = Math.hypot(point[0] - projPt[0], point[1] - projPt[1]);
+
+    if (dist < bestDist) {
+      bestDist = dist;
+      let centerOffset = 0;
+      if (wall.align === 'outer') centerOffset = -t / 2;
+      else if (wall.align === 'inner') centerOffset = t / 2;
+
+      best = {
+        wall,
+        len,
+        ux,
+        uy,
+        nx,
+        ny,
+        thickness: t,
+        centerOffset,
+        rawU,
+        dist,
+        wallAngle: directionToAngle([ux, uy]),
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Xác định cửa đi đang mở vào trong (`inward`) hay mở ra ngoài (`outward`) trên tường gần nhất.
+ */
+export function getDoorSwingMode(door, items, defaultThickness = WALL_THICKNESS) {
+  const info = findNearestWallInfo([door.x, door.y], items, defaultThickness);
+  if (!info) return 'inward';
+
+  const rad = (door.angle * Math.PI) / 180;
+  const doorNormalX = -Math.sin(rad);
+  const doorNormalY = Math.cos(rad);
+  const dot = doorNormalX * info.nx + doorNormalY * info.ny;
+  const outSign = getOutwardWallSign(info.wall, items);
+
+  return dot * outSign >= 0 ? 'outward' : 'inward';
+}
+
+/**
+ * Gắn/di chuyển cửa sổ bám khít lên tường gần nhất:
+ * - Căn đúng tim tường, xoay theo góc tường và tự cập nhật độ rộng `h` bằng độ dày tường.
+ */
+export function snapWindowToWall(winItem, targetPoint, items, defaultThickness = WALL_THICKNESS, maxDist = Infinity) {
+  const info = findNearestWallInfo(targetPoint, items, defaultThickness);
+  if (!info || info.dist > maxDist) return winItem;
+
+  const [w] = getItemSize(winItem);
+  const maxU = Math.max(0, info.len - w);
+  const u = Math.max(0, Math.min(maxU, info.rawU));
+
+  return {
+    ...winItem,
+    x: info.wall.x + info.ux * u + info.nx * info.centerOffset,
+    y: info.wall.y + info.uy * u + info.ny * info.centerOffset,
+    angle: info.wallAngle,
+    w,
+    h: info.thickness,
+  };
+}
+
+/**
+ * Di chuyển cửa đi luôn bám sát tường (không cho ra khỏi tường);
+ * khi chuyển sang tường khác (góc tường khác) tự xoay hướng bám tường và giữ nguyên cánh mở vào/ra.
+ */
+export function snapDoorToWall(doorItem, targetPoint, items, swingMode = 'inward', defaultThickness = WALL_THICKNESS, maxDist = Infinity) {
+  const info = findNearestWallInfo(targetPoint, items, defaultThickness);
+  if (!info || info.dist > maxDist) return doorItem;
+
+  const [w, h] = getItemSize(doorItem);
+  const outSign = getOutwardWallSign(info.wall, items);
+  const desiredNormalSign = swingMode === 'outward' ? outSign : -outSign;
+
+  // Khi angle === wallAngle -> pháp tuyến cục bộ của cửa là +n; khi wallAngle + 180 -> -n
+  const flip180 = desiredNormalSign < 0;
+  const newAngle = flip180 ? (info.wallAngle + 180) % 360 : info.wallAngle;
+
+  let anchorU;
+  if (!flip180) {
+    anchorU = Math.max(0, Math.min(Math.max(0, info.len - w), info.rawU));
+  } else {
+    anchorU = Math.max(Math.min(info.len, w), Math.min(info.len, info.rawU));
+  }
+
+  return {
+    ...doorItem,
+    x: info.wall.x + info.ux * anchorU,
+    y: info.wall.y + info.uy * anchorU,
+    angle: newAngle,
+    w,
+    h,
+  };
+}
+
+/**
+ * Di chuyển một bức tường theo hướng vuông góc với chính tường đó (`dx, dy` sẽ được chiếu lên pháp tuyến),
+ * đồng thời mang theo cửa đi/cửa sổ gắn trên tường và điều chỉnh các tường nối theo 2 chế độ:
+ * - `keep_length`: giữ nguyên kích thước tường di chuyển, góc các tường nối tự thay đổi theo.
+ * - `keep_angle`: giữ nguyên góc các tường nối (gặp tường xiên thì chiều dài tường di chuyển tự co kéo).
+ */
+export function moveWallWithConnected(
+  items,
+  wallIndex,
+  dx,
+  dy,
+  moveMode = 'keep_length',
+  defaultThickness = WALL_THICKNESS
+) {
+  const target = items[wallIndex];
+  if (!target || target.type !== 'wall') return items;
+
+  const wdx = target.a - target.x;
+  const wdy = target.b - target.y;
+  const wlen = Math.hypot(wdx, wdy);
+  if (wlen < 1e-6) return items;
+
+  const ux = wdx / wlen;
+  const uy = wdy / wlen;
+  const nx = -uy;
+  const ny = ux;
+
+  // Chỉ cho phép dịch chuyển theo phương vuông góc với tường
+  const perpOffset = dx * nx + dy * ny;
+  const pdx = nx * perpOffset;
+  const pdy = ny * perpOffset;
+
+  const eps = 0.005;
+  const oldStart = [target.x, target.y];
+  const oldEnd = [target.a, target.b];
+  let newStart = [target.x + pdx, target.y + pdy];
+  let newEnd = [target.a + pdx, target.b + pdy];
+
+  if (moveMode === 'keep_angle') {
+    const findAnchoredPoint = (oldPt, shiftedPt) => {
+      for (let i = 0; i < items.length; i++) {
+        if (i === wallIndex || items[i].type !== 'wall') continue;
+        const other = items[i];
+        const odx = other.a - other.x;
+        const ody = other.b - other.y;
+        const olen = Math.hypot(odx, ody);
+        if (olen < 1e-6) continue;
+
+        const matchesStart = Math.hypot(other.x - oldPt[0], other.y - oldPt[1]) <= eps;
+        const matchesEnd = Math.hypot(other.a - oldPt[0], other.b - oldPt[1]) <= eps;
+        if (!matchesStart && !matchesEnd) continue;
+
+        const hit = intersectLines(shiftedPt, [ux, uy], oldPt, [odx / olen, ody / olen]);
+        if (hit && Math.hypot(hit[0] - shiftedPt[0], hit[1] - shiftedPt[1]) < 50) {
+          return hit;
+        }
+      }
+      return shiftedPt;
+    };
+
+    newStart = findAnchoredPoint(oldStart, newStart);
+    newEnd = findAnchoredPoint(oldEnd, newEnd);
+  }
+
+  return items.map((item, idx) => {
+    if (idx === wallIndex) {
+      return {
+        ...item,
+        x: newStart[0],
+        y: newStart[1],
+        a: newEnd[0],
+        b: newEnd[1],
+      };
+    }
+
+    if (item.type === 'door' || item.type === 'window') {
+      if (isOpeningOnWall(item, target, defaultThickness)) {
+        return { ...item, x: item.x + pdx, y: item.y + pdy };
+      }
+      return item;
+    }
+
+    if (item.type !== 'wall') return item;
+
+    let next = item;
+    if (Math.hypot(item.x - oldStart[0], item.y - oldStart[1]) <= eps) {
+      next = { ...next, x: newStart[0], y: newStart[1] };
+    } else if (Math.hypot(item.x - oldEnd[0], item.y - oldEnd[1]) <= eps) {
+      next = { ...next, x: newEnd[0], y: newEnd[1] };
+    }
+
+    if (Math.hypot(item.a - oldStart[0], item.b - oldStart[1]) <= eps) {
+      next = { ...next, a: newStart[0], b: newStart[1] };
+    } else if (Math.hypot(item.a - oldEnd[0], item.b - oldEnd[1]) <= eps) {
+      next = { ...next, a: newEnd[0], b: newEnd[1] };
+    }
+
+    return next;
+  });
+}
+
+/**
+ * Tìm cạnh mặt tường gần con trỏ chuột nhất khi chọn tường ở chế độ Mặt đứng.
+ */
+export function findNearestWallFace(items, point, scale, defaultThickness = WALL_THICKNESS) {
+  const maxDist = 18 / scale;
+  const walls = getMiteredWalls(items, defaultThickness);
+  let best = null;
+  let bestDist = maxDist;
+
+  for (const w of walls) {
+    const [c0, c1, c2, c3] = w.corners;
+    const midWall = [(c0[0] + c1[0] + c2[0] + c3[0]) / 4, (c0[1] + c1[1] + c2[1] + c3[1]) / 4];
+
+    for (const [faceIndex, p1, p2] of [
+      [0, c0, c1],
+      [1, c3, c2],
+    ]) {
+      const proj = closestPointOnSegment(point, p1, p2);
+      const dist = Math.hypot(point[0] - proj[0], point[1] - proj[1]);
+      if (dist > bestDist) continue;
+
+      const fdx = p2[0] - p1[0];
+      const fdy = p2[1] - p1[1];
+      const flen = Math.hypot(fdx, fdy);
+      if (flen < 1e-6) continue;
+
+      let nx = -fdy / flen;
+      let ny = fdx / flen;
+      const faceMid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+      // Hướng nhìn `v` đi từ mặt tường hướng vào bên trong thân tường
+      if ((midWall[0] - faceMid[0]) * nx + (midWall[1] - faceMid[1]) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      const u = [-ny, nx];
+      const v = [nx, ny];
+      bestDist = dist;
+      best = {
+        wallIndex: w.index,
+        faceIndex,
+        p1,
+        p2,
+        u,
+        v,
+        origin: p1,
+      };
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Tìm mặt tường lộ diện gần nhất theo hướng A (Lên), B (Phải), C (Xuống), D (Trái) từ vị trí đứng.
+ */
+export function findWallFaceForDirection(
+  items,
+  standingPoint,
+  dirLetter,
+  defaultThickness = WALL_THICKNESS
+) {
+  const dirMap = { A: [0, -1], B: [1, 0], C: [0, 1], D: [-1, 0] };
+  const targetV = dirMap[dirLetter];
+  if (!targetV || !standingPoint) return null;
+
+  const walls = getMiteredWalls(items, defaultThickness);
+  let best = null;
+  let bestScore = Infinity;
+
+  for (const w of walls) {
+    const [c0, c1, c2, c3] = w.corners;
+    const midWall = [(c0[0] + c1[0] + c2[0] + c3[0]) / 4, (c0[1] + c1[1] + c2[1] + c3[1]) / 4];
+
+    for (const [faceIndex, p1, p2] of [
+      [0, c0, c1],
+      [1, c3, c2],
+    ]) {
+      const fdx = p2[0] - p1[0];
+      const fdy = p2[1] - p1[1];
+      const flen = Math.hypot(fdx, fdy);
+      if (flen < 1e-6) continue;
+
+      let nx = -fdy / flen;
+      let ny = fdx / flen;
+      const faceMid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+      if ((midWall[0] - faceMid[0]) * nx + (midWall[1] - faceMid[1]) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      if (nx * targetV[0] + ny * targetV[1] <= 0.7) continue;
+      const v = [nx, ny];
+      if (!isWallFaceVisibleFromStanding({ p1, p2, v }, standingPoint)) continue;
+
+      const faceLen = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      const hasItems = items.some((it) => it.type === 'wall_item' && it.wallIndex === w.index);
+      const forwardDist =
+        (faceMid[0] - standingPoint[0]) * targetV[0] +
+        (faceMid[1] - standingPoint[1]) * targetV[1];
+      // Ưu tiên tường có model gắn sẵn hoặc tường dài hơn ở hướng nhìn để khớp với chọn tường trực tiếp
+      const score = (hasItems ? -100 : 0) - faceLen + forwardDist * 0.01;
+      if (score < bestScore) {
+        bestScore = score;
+        best = {
+          wallIndex: w.index,
+          faceIndex,
+          p1,
+          p2,
+          u: [-ny, nx],
+          v,
+          origin: p1,
+        };
+      }
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Các "lớp tường" theo hướng nhìn A / B / C / D: mặt tường quay về phía người xem, gom theo khoảng cách dọc
+ * hướng nhìn (gần -> xa). Mỗi lớp trả về mặt dài nhất làm mặt chính và vị trí đứng ngay trước lớp đó
+ * (các lớp gần hơn nằm sau lưng nên không che). Dùng để bấm lặp lại hướng trên bản đồ mini nhảy từng lớp.
+ */
+export function getWallLayersForDirection(items, dirLetter, defaultThickness = WALL_THICKNESS) {
+  const dirMap = { A: [0, -1], B: [1, 0], C: [0, 1], D: [-1, 0] };
+  const targetV = dirMap[dirLetter];
+  if (!targetV) return [];
+  const faces = [];
+  for (const w of getMiteredWalls(items, defaultThickness)) {
+    const [c0, c1, c2, c3] = w.corners;
+    const midWall = [(c0[0] + c1[0] + c2[0] + c3[0]) / 4, (c0[1] + c1[1] + c2[1] + c3[1]) / 4];
+    for (const [faceIndex, p1, p2] of [
+      [0, c0, c1],
+      [1, c3, c2],
+    ]) {
+      const flen = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+      if (flen < 0.05) continue;
+      let nx = -(p2[1] - p1[1]) / flen;
+      let ny = (p2[0] - p1[0]) / flen;
+      const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+      if ((midWall[0] - mid[0]) * nx + (midWall[1] - mid[1]) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      if (nx * targetV[0] + ny * targetV[1] <= 0.7) continue;
+      faces.push({
+        wallIndex: w.index,
+        faceIndex,
+        p1,
+        p2,
+        u: [-ny, nx],
+        v: [nx, ny],
+        mid,
+        len: flen,
+        forward: mid[0] * targetV[0] + mid[1] * targetV[1],
+      });
+    }
+  }
+  faces.sort((a, b) => a.forward - b.forward);
+  const layers = [];
+  for (const f of faces) {
+    const last = layers[layers.length - 1];
+    if (last && f.forward - last.forward < 0.05) {
+      last.faces.push(f);
+      if (f.len > last.primary.len) last.primary = f;
+    } else {
+      layers.push({ forward: f.forward, faces: [f], primary: f });
+    }
+  }
+  layers.forEach((layer, i) => {
+    const gap = i > 0 ? layer.forward - layers[i - 1].forward : Infinity;
+    const off = i === 0 ? 1 : Math.max(0.05, Math.min(0.5, gap / 2));
+    const p = layer.primary;
+    layer.standingPoint = [p.mid[0] - targetV[0] * off, p.mid[1] - targetV[1] * off];
+  });
+  return layers;
+}
+
+/** Xác định ký hiệu hướng A (Lên), B (Phải), C (Xuống), D (Trái) từ vector hướng nhìn `v`. */
+export function getCardinalDirectionLetter(v) {
+  if (!v) return 'A';
+  const candidates = [
+    ['A', 0, -1],
+    ['B', 1, 0],
+    ['C', 0, 1],
+    ['D', -1, 0],
+  ];
+  let best = 'A';
+  let bestDot = -Infinity;
+  for (const [letter, cx, cy] of candidates) {
+    const dot = v[0] * cx + v[1] * cy;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = letter;
+    }
+  }
+  return best;
+}
+
+/** Tính vị trí đứng mặc định ở giữa các bức tường trên mặt bằng. */
+export function getDefaultStandingPoint(items) {
+  const [minX, minY, maxX, maxY] = getPlanBounds(items);
+  return [(minX + maxX) / 2, (minY + maxY) / 2];
+}
+
+/**
+ * Kiểm tra xem hướng từ `standingPoint` tới mặt tường `face` có cùng chiều với mũi tên hover `face.v` không.
+ */
+export function isWallFaceVisibleFromStanding(face, standingPoint) {
+  if (!face || !standingPoint) return false;
+  const mx = (face.p1[0] + face.p2[0]) / 2;
+  const my = (face.p1[1] + face.p2[1]) / 2;
+  const toFaceX = mx - standingPoint[0];
+  const toFaceY = my - standingPoint[1];
+  return toFaceX * face.v[0] + toFaceY * face.v[1] > 0.05;
+}
+
+/**
+ * Chiếu các bức tường lộ diện (không vẽ tường mặt cắt) và cửa đi/cửa sổ lên mặt đứng
+ * theo hướng nhìn từ `standingPoint` tới mặt tường được chọn:
+ * - Chỉ lấy các tường song song hướng nhìn nằm phía trước `standingPoint` (`maxV > 0.05`)
+ *   và cùng phía trong/ngoài với mặt tường được chọn.
+ * - Chiếu đúng mép mặt lộ diện để các góc tường nối nhau bằng 1 đường thẳng liền mạch.
+ */
+export function projectElevationScene(items, wallView, wallHeight, defaultThickness = WALL_THICKNESS) {
+  if (!wallView) return { walls: [], openings: [], blocks: [], minU: 0, maxU: 5 };
+
+  const { origin, u, v, wallIndex, p0, p1, standingPoint } = wallView;
+  const mitered = getMiteredWalls(items, defaultThickness);
+  const rawWalls = items.filter((it) => it.type === 'wall');
+  const viewAnchor = p0 && p1 ? [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2] : origin;
+  const isInsideView = isPointInsideWalls(
+    viewAnchor[0] - v[0] * 0.25,
+    viewAnchor[1] - v[1] * 0.25,
+    rawWalls
+  );
+  const depthOrigin = standingPoint || origin;
+
+  const walls = [];
+
+  for (const w of mitered) {
+    const isSideSection = Math.abs(w.u[0] * u[0] + w.u[1] * u[1]) < 0.5;
+    // Chỉ hiện tường lộ diện, không hiện các tường mặt cắt vuông góc
+    if (isSideSection) continue;
+
+    // Chọn mặt tường gần hướng nhìn nhất (mặt lộ diện) giữa Face A (c0..c1) và Face B (c3..c2)
+    const [c0, c1, c2, c3] = w.corners;
+    const midA_v = ((c0[0] + c1[0]) / 2 - depthOrigin[0]) * v[0] + ((c0[1] + c1[1]) / 2 - depthOrigin[1]) * v[1];
+    const midB_v = ((c3[0] + c2[0]) / 2 - depthOrigin[0]) * v[0] + ((c3[1] + c2[1]) / 2 - depthOrigin[1]) * v[1];
+    const exposedPts = midA_v <= midB_v ? [c0, c1] : [c3, c2];
+
+    const u0 = (exposedPts[0][0] - origin[0]) * u[0] + (exposedPts[0][1] - origin[1]) * u[1];
+    const u1 = (exposedPts[1][0] - origin[0]) * u[0] + (exposedPts[1][1] - origin[1]) * u[1];
+    const minU = Math.min(u0, u1);
+    const maxU = Math.max(u0, u1);
+    if (maxU - minU < 0.02) continue;
+
+    const depth = Math.min(midA_v, midB_v);
+    if (depth <= 0.02 && w.index !== wallIndex) continue;
+
+    if (w.index !== wallIndex) {
+      const wMidX = (w.item.x + w.item.a) / 2;
+      const wMidY = (w.item.y + w.item.b) / 2;
+      const sameSide =
+        isPointInsideWalls(wMidX - v[0] * 0.25, wMidY - v[1] * 0.25, rawWalls) ===
+        isInsideView;
+      if (!sameSide) continue;
+    }
+
+    const wallH = w.item.height ?? wallHeight;
+    walls.push({
+      index: w.index,
+      facePts: [exposedPts[0], exposedPts[1]],
+      faceU: [u0, u1],
+      minU,
+      maxU,
+      h: wallH,
+      depth,
+      isPrimary: w.index === wallIndex,
+      isSideSection: false,
+    });
+  }
+
+  // Che khuất: tường gần hơn (cao bằng hoặc hơn) che phần tường phía sau trùng khoảng U.
+  // Tường bị che một phần được tách thành các mảng còn nhìn thấy; bị che hết thì bỏ.
+  const occluders = walls.map((w) => ({ depth: w.depth, minU: w.minU, maxU: w.maxU, h: w.h }));
+  const visiblePieces = [];
+  for (const w of walls) {
+    let segs = [[w.minU, w.maxU]];
+    for (const o of occluders) {
+      if (o.depth >= w.depth - 0.01 || o.h < w.h - 0.01) continue;
+      const next = [];
+      for (const [a, b] of segs) {
+        if (o.maxU <= a || o.minU >= b) {
+          next.push([a, b]);
+          continue;
+        }
+        if (o.minU > a) next.push([a, o.minU]);
+        if (o.maxU < b) next.push([o.maxU, b]);
+      }
+      segs = next;
+    }
+    for (const [a, b] of segs) {
+      if (b - a < 0.02) continue;
+      visiblePieces.push({ ...w, minU: a, maxU: b, fullMinU: w.minU, fullMaxU: w.maxU });
+    }
+  }
+  walls.length = 0;
+  walls.push(...visiblePieces);
+  walls.sort((a, b) => b.depth - a.depth);
+
+  let allMinU = Infinity;
+  let allMaxU = -Infinity;
+  let maxWallH = wallHeight;
+  for (const w of walls) {
+    if (w.minU < allMinU) allMinU = w.minU;
+    if (w.maxU > allMaxU) allMaxU = w.maxU;
+    if (w.h > maxWallH) maxWallH = w.h;
+  }
+
+  const visibleWallIndices = new Set(walls.map((w) => w.index));
+  const openings = [];
+
+  items.forEach((item, itemIndex) => {
+    if (item.type !== 'door' && item.type !== 'window') return;
+
+    // Chỉ hiển thị cửa/cửa sổ thuộc các bức tường đang hiển thị trên mặt đứng
+    let hostWall = null;
+    let hostWallIndex = -1;
+    for (const wIdx of visibleWallIndices) {
+      if (isOpeningOnWall(item, items[wIdx], defaultThickness)) {
+        hostWall = items[wIdx];
+        hostWallIndex = wIdx;
+        break;
+      }
+    }
+    if (!hostWall) return;
+
+    const hostWallH = hostWall.height ?? wallHeight;
+    const [w] = getItemSize(item);
+    const rad = (item.angle * Math.PI) / 180;
+    const ox = Math.cos(rad);
+    const oy = Math.sin(rad);
+
+    const p1x = item.x - origin[0];
+    const p1y = item.y - origin[1];
+    const p2x = item.x + w * ox - origin[0];
+    const p2y = item.y + w * oy - origin[1];
+
+    const u1 = p1x * u[0] + p1y * u[1];
+    const u2 = p2x * u[0] + p2y * u[1];
+    const leftU = Math.min(u1, u2);
+    const rightU = Math.max(u1, u2);
+    if (rightU - leftU < 0.05) return;
+
+    // Phần cửa nhìn thấy = giao với mảng tường chủ còn lộ diện (bị tường phía trước che thì cắt bớt / bỏ)
+    let vx0 = null;
+    let vx1 = null;
+    for (const piece of walls) {
+      if (piece.index !== hostWallIndex) continue;
+      const a = Math.max(leftU, piece.minU);
+      const b = Math.min(rightU, piece.maxU);
+      if (b - a > 0.02 && (vx0 == null || b - a > vx1 - vx0)) {
+        vx0 = a;
+        vx1 = b;
+      }
+    }
+    if (vx0 == null) return;
+
+    const depth = ((p1x * v[0] + p1y * v[1]) + (p2x * v[0] + p2y * v[1])) / 2;
+    const isDoor = item.type === 'door';
+    const defaultH = isDoor ? Math.min(2.1, hostWallH) : Math.min(1.2, hostWallH * 0.45);
+    const openH = Math.max(0.2, Math.min(hostWallH, item.elevH ?? defaultH));
+    const defaultY = isDoor ? hostWallH - openH : Math.max(0.2, hostWallH - 2.1);
+    const openY = Math.max(0, Math.min(hostWallH - openH, item.elevY ?? defaultY));
+
+    openings.push({
+      itemIndex,
+      wallIndex: hostWallIndex,
+      wallHeight: hostWallH,
+      type: item.type,
+      x: leftU,
+      y: openY + (maxWallH - hostWallH),
+      w: rightU - leftU,
+      h: openH,
+      vx0,
+      vx1,
+      depth,
+    });
+  });
+
+  openings.sort((a, b) => b.depth - a.depth);
+
+  const blocks = [];
+  items.forEach((block, itemIndex) => {
+    if (block.type !== 'wall_block') return;
+    const r = resolveWallBlock(block, items, defaultThickness);
+    if (!r || !visibleWallIndices.has(r.hostIndex)) return;
+    // Chỉ thấy khối ở mặt tường quay về phía người xem
+    const fnx = -r.uy * r.side;
+    const fny = r.ux * r.side;
+    if (fnx * v[0] + fny * v[1] > -0.5) return;
+    const host = r.host;
+    const uOf = (sv) => (host.x + r.ux * sv - origin[0]) * u[0] + (host.y + r.uy * sv - origin[1]) * u[1];
+    const leftU = Math.min(uOf(r.s0), uOf(r.s1));
+    const rightU = Math.max(uOf(r.s0), uOf(r.s1));
+    let vx0 = null;
+    let vx1 = null;
+    for (const piece of walls) {
+      if (piece.index !== r.hostIndex) continue;
+      const a = Math.max(leftU, piece.minU);
+      const b = Math.min(rightU, piece.maxU);
+      if (b - a > 0.02 && (vx0 == null || b - a > vx1 - vx0)) {
+        vx0 = a;
+        vx1 = b;
+      }
+    }
+    if (vx0 == null) return;
+    blocks.push({
+      itemIndex,
+      mode: r.mode,
+      x: leftU,
+      w: rightU - leftU,
+      y: maxWallH - r.zTop,
+      h: r.zTop - r.zBot,
+      vx0,
+      vx1,
+    });
+  });
+
+  if (!Number.isFinite(allMinU)) {
+    allMinU = 0;
+    allMaxU = 5;
+  }
+
+  return { walls, openings, blocks, minU: allMinU, maxU: allMaxU, maxWallH };
+}
+
+/**
+ * Model gắn tường có nằm trên phần tường còn nhìn thấy không (tâm model thuộc một mảng tường lộ diện của tường chủ).
+ * Tường chủ là tường đang xem mà không có mảng nào (trường hợp đặc biệt) thì vẫn hiện.
+ */
+export function isElevationWallItemVisible(item, scene, primaryWallIndex) {
+  const pieces = scene.walls.filter((w) => w.index === item.wallIndex);
+  if (!pieces.length) return item.wallIndex === primaryWallIndex;
+  const box = getElevationItemBox(item);
+  const mid = box.x + box.w / 2;
+  return pieces.some((p) => mid >= p.minU - 0.01 && mid <= p.maxU + 0.01);
+}
+
+/**
+ * Tìm chỉ số đối tượng được chọn ở chế độ Mặt đứng tường (model gắn tường hoặc cửa đi/cửa sổ).
+ */
+export function findElevationSelectedIndex(
+  items,
+  wallView,
+  px,
+  py,
+  scale,
+  wallHeight,
+  defaultThickness = WALL_THICKNESS
+) {
+  if (!wallView) return -1;
+  const pad = 10 / scale;
+  const scene = projectElevationScene(items, wallView, wallHeight, defaultThickness);
+  const visibleWalls = new Set(scene.walls.map((w) => w.index));
+  visibleWalls.add(wallView.wallIndex);
+
+  const wallItemIdx = items.findLastIndex(
+    (item) =>
+      item.type === 'wall_item' &&
+      visibleWalls.has(item.wallIndex) &&
+      isElevationWallItemVisible(item, scene, wallView.wallIndex) &&
+      hitTestItem(item, px, py, pad)
+  );
+  if (wallItemIdx >= 0) return wallItemIdx;
+
+  for (let i = scene.openings.length - 1; i >= 0; i--) {
+    const op = scene.openings[i];
+    if (px >= op.vx0 - pad && px <= op.vx1 + pad && py >= op.y - pad && py <= op.y + op.h + pad) {
+      return op.itemIndex;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Giới hạn tọa độ đặt/kéo model trong phạm vi mảng tường trên mặt đứng.
+ */
+export function clampElevationPlacement(u, y, w, h, mode, scene, defaultWallH) {
+  const maxWallH = scene.maxWallH || defaultWallH;
+  let hostWall = scene.walls.find((entry) => u + w / 2 >= entry.minU && u + w / 2 <= entry.maxU);
+  if (!hostWall && scene.walls.length) {
+    hostWall = scene.walls.reduce((best, entry) => {
+      const dist = u < entry.minU ? entry.minU - u : u > entry.maxU ? u - entry.maxU : 0;
+      const bestDist = u < best.minU ? best.minU - u : u > best.maxU ? u - best.maxU : 0;
+      return dist < bestDist ? entry : best;
+    }, scene.walls[0]);
+  }
+  const minU = hostWall ? hostWall.minU : scene.minU;
+  const maxU = hostWall ? hostWall.maxU : scene.maxU;
+  const wallH = hostWall ? hostWall.h : defaultWallH;
+  const wallTopY = maxWallH - wallH;
+
+  const clampedW = Math.min(w, Math.max(0.05, maxU - minU));
+  const clampedH = Math.min(h, Math.max(0.05, wallH));
+  const cx = Math.max(minU, Math.min(maxU - clampedW, u));
+  const cy =
+    mode === 'door'
+      ? maxWallH - clampedH
+      : Math.max(wallTopY, Math.min(maxWallH - clampedH, y));
+
+  return {
+    x: cx,
+    y: cy,
+    w: clampedW,
+    h: clampedH,
+    wallIndex: hostWall ? hostWall.index : -1,
+    wallTopY,
+    wallH,
+  };
+}
+
+/**
+ * Khoảng lệch hai mặt tường so với đường tham chiếu (x,y)→(a,b) theo pháp tuyến (-uy, ux),
+ * tùy kiểu canh tường: Ngoài (outer), Trong (inner) hay Tim (center).
+ */
+export function getWallBodyRange(wallItem, defaultThickness = WALL_THICKNESS) {
+  const t = wallItem.thickness ?? defaultThickness;
+  if (wallItem.align === 'outer') return [-t, 0];
+  if (wallItem.align === 'inner') return [0, t];
+  return [-t / 2, t / 2];
+}
+
+/**
+ * Neo vị trí thật của model gắn tường (`wall_item`) theo trục tường chủ, từ tọa độ mặt đứng đang xem:
+ * - s0, s1: khoảng cách dọc tường tính từ điểm đầu (x, y) của tường chủ;
+ * - side: mặt tường đặt model (+1 / -1 theo pháp tuyến (-uy, ux)) = mặt đang quay về phía người xem;
+ * - zBot, zTop: cao độ đáy / đỉnh model so với sàn.
+ * Dùng cho dựng 3D và xuất file 3D (tọa độ mặt đứng phụ thuộc vị trí đứng nên không tự suy ra được).
+ */
+export function computeWallItemAnchor(item, items, wallView, wallHeight, defaultThickness = WALL_THICKNESS) {
+  const host = items[item.wallIndex];
+  if (!host || host.type !== 'wall' || !wallView?.origin || !wallView.u || !wallView.v) return null;
+  const dx = host.a - host.x;
+  const dy = host.b - host.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const { origin, u, v } = wallView;
+  const alongWall = (ex) =>
+    (origin[0] + u[0] * ex - host.x) * ux + (origin[1] + u[1] * ex - host.y) * uy;
+  const box = getElevationItemBox(item);
+  const a0 = alongWall(box.x);
+  const a1 = alongWall(box.x + box.w);
+  const side = -v[0] * -uy + -v[1] * ux >= 0 ? 1 : -1;
+  const scene = projectElevationScene(items, wallView, wallHeight, defaultThickness);
+  const maxWallH = scene.maxWallH || wallHeight;
+  const zTop = maxWallH - box.y;
+  return {
+    s0: Math.min(a0, a1),
+    s1: Math.max(a0, a1),
+    side,
+    zBot: zTop - box.h,
+    zTop,
+    // Chiều trục ngang mặt đứng so với chiều tường (+1 cùng chiều, -1 ngược): để sửa neo trong 3D
+    // vẫn quy đổi ngược được tọa độ mặt đứng (x, y) của model
+    k: u[0] * ux + u[1] * uy >= 0 ? 1 : -1,
+  };
+}

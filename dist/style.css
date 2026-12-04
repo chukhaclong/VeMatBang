@@ -1375,3 +1375,689 @@ header .actions button {
 .sheet.touch-ui .sheet-title {
   left: 136px;
 }
+
+/* ==========================================================================
+   ĐÁP ỨNG MỌI MÀN HÌNH
+   - Khung ứng dụng luôn đúng chiều cao màn hình (tiêu đề + khung vẽ + thanh trạng thái), không cuộn trang.
+   - Cảm ứng (pointer: coarse): nút tối thiểu 44px, ô nhập 16px (iOS không tự phóng to), không hover dính.
+   - Khung vẽ hẹp (.is-narrow, điện thoại dọc): bàn phím số thành thanh dưới đáy rộng hết khung.
+   - Khung vẽ thấp (.is-short, điện thoại ngang): tiêu đề mỏng, bàn phím số gọn bên phải, cột trái 2 cột.
+   ========================================================================== */
+html,
+body {
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+header {
+  flex: none;
+  padding-left: max(14px, env(safe-area-inset-left));
+  padding-right: max(14px, env(safe-area-inset-right));
+}
+
+header .brand {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+header .brand > div {
+  min-width: 0;
+}
+
+.project-name {
+  max-width: 100%;
+}
+
+header .actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.hdr-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+main {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+.editor {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sheet {
+  min-height: 0;
+}
+
+.status {
+  flex: none;
+  flex-wrap: nowrap;
+  padding-bottom: max(5px, env(safe-area-inset-bottom));
+}
+
+.status .zoom,
+.tray-tabs {
+  flex: none;
+}
+
+/* Nút nhấn có phản hồi rõ: hover chỉ trên thiết bị có chuột, nhấn thì lún nhẹ */
+button {
+  touch-action: manipulation;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+@media (hover: none) {
+  button:hover {
+    background: #fff;
+  }
+
+  button.primary:hover {
+    background: var(--teal);
+  }
+
+  header button.primary:hover {
+    background: #c1eadc;
+  }
+
+  button.active:hover {
+    background: #d5ece3;
+  }
+
+  .directions button:hover {
+    background: #e4f1ec;
+  }
+
+  .directions button.active:hover {
+    background: var(--teal);
+  }
+}
+
+@media (hover: hover) {
+  .tool-btn-icon:hover:not(:disabled) {
+    border-color: #a9cbbf;
+  }
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  button:active {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* ---------- Cảm ứng: vùng chạm 44px, chữ ô nhập 16px ---------- */
+@media (pointer: coarse) {
+  button {
+    min-height: 44px;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .tool-btn-icon,
+  .side-tools .tool-btn-icon,
+  .view3d-controls .tool-btn-icon,
+  .header-tools .tool-btn-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  #model-tools.horizontal .tool-btn-icon,
+  #block-tools.horizontal .tool-btn-icon {
+    height: 44px;
+  }
+
+  header .actions button {
+    height: 44px;
+  }
+
+  .directions button {
+    width: 46px;
+    height: 46px;
+  }
+
+  .keys button {
+    min-height: 46px;
+    font-size: 18px;
+  }
+
+  .zoom button,
+  .tray-tab {
+    min-height: 44px;
+  }
+
+  .check input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+
+  .sheet-dock button,
+  .layer-row,
+  .save-item {
+    min-height: 44px;
+  }
+
+  .minimap-dir {
+    min-width: 30px;
+    min-height: 30px;
+  }
+
+  .touch-tab {
+    height: 44px;
+  }
+}
+
+/* ---------- Máy tính bảng & màn hình vừa (≤ 1024px) ---------- */
+@media (max-width: 1024px) {
+  main {
+    padding: 8px;
+  }
+
+  .sheet-dock {
+    width: 196px;
+  }
+}
+
+/* ---------- Điện thoại dọc / màn hình hẹp (≤ 640px) ---------- */
+@media (max-width: 640px) {
+  header {
+    min-height: 52px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  header .brand {
+    gap: 8px;
+    order: 1;
+  }
+
+  header .actions {
+    order: 2;
+    gap: 6px;
+  }
+
+  /* Hàng 2 của tiêu đề: Xóa / Hoàn tác / Làm lại / Dim / Sửa dim, trải đều hết chiều ngang */
+  .header-tools {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: space-between;
+    margin: 0;
+    padding-bottom: 2px;
+  }
+
+  header .actions {
+    display: contents;
+  }
+
+  .save-menu,
+  #new,
+  #open-settings {
+    order: 2;
+  }
+
+  #new,
+  #open-settings,
+  #save-menu-btn {
+    padding-inline: 10px;
+  }
+
+  .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  main {
+    padding: 0;
+  }
+
+  .editor {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sheet {
+    border-top: 0;
+  }
+
+  .sheet-title {
+    display: none;
+  }
+
+  .status {
+    min-height: 48px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  #hint {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.3;
+  }
+
+  .save-menu-list {
+    position: fixed;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    margin-top: 6px;
+  }
+
+  .num-pad {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    grid-template-columns: repeat(4, 1fr);
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .rotate-controls {
+    top: 8px;
+    max-width: calc(100% - 132px);
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .rotate-controls button {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+
+  .sheet-dock {
+    width: min(212px, calc(100vw - 92px));
+  }
+
+  .layer-panel {
+    width: min(248px, calc(100vw - 92px));
+  }
+
+  /* Hộp thoại: kiểu tờ trượt từ đáy, tab cuộn ngang */
+  .modal {
+    padding: 0;
+    place-items: end stretch;
+  }
+
+  .modal-card,
+  #settings-modal .modal-card,
+  .modal.is-models-tab .modal-card {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 14px 14px 0 0;
+    padding: 16px 14px max(16px, env(safe-area-inset-bottom));
+  }
+
+  #settings-modal .modal-card {
+    height: 92dvh;
+  }
+
+  .tabs {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabs .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+/* Rất hẹp (≤ 360px): ẩn tên công trình, chỉ còn logo */
+@media (max-width: 360px) {
+  .project-name {
+    display: none;
+  }
+}
+
+/* ---------- Khung vẽ hẹp: bàn phím số thành thanh dưới đáy ---------- */
+.sheet.is-narrow .left-rail {
+  top: 8px;
+  left: 8px;
+  bottom: 8px;
+}
+
+.sheet.is-narrow .right-area {
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  bottom: 8px;
+}
+
+.sheet.is-narrow .touch-tab {
+  top: 8px;
+  left: 64px;
+}
+
+.sheet.is-narrow.has-keypad .left-rail {
+  bottom: calc(var(--kp-h, 0px) + 16px);
+}
+
+.sheet.is-narrow.has-keypad .right-area {
+  bottom: calc(var(--kp-h, 0px) + 16px);
+}
+
+.sheet.is-narrow #draw-keypad-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * (var(--kp-h, 0px) + 8px));
+  width: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label label"
+    "input confirm"
+    "keys keys";
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.98);
+}
+
+.sheet.is-narrow #size-label {
+  grid-area: label;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sheet.is-narrow .size-input-row {
+  grid-area: input;
+  margin: 0;
+}
+
+.sheet.is-narrow .confirm-draw {
+  grid-area: confirm;
+  width: auto;
+  margin: 0;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+.sheet.is-narrow .keys {
+  grid-area: keys;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 0;
+}
+
+/* Bút ảo / nút xác nhận vẽ khối nằm trên thanh bàn phím */
+.sheet.is-narrow.has-keypad .block-pen-confirm {
+  bottom: calc(var(--kp-h, 0px) + 20px);
+}
+
+/* ---------- Khung vẽ thấp (điện thoại ngang) ---------- */
+@media (max-height: 500px) {
+  header {
+    min-height: 44px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  main {
+    padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  }
+
+  .editor {
+    border-radius: 0;
+    border-block: 0;
+  }
+
+  .status {
+    min-height: 40px;
+    padding-top: 2px;
+    padding-bottom: max(2px, env(safe-area-inset-bottom));
+  }
+
+  .sheet-title {
+    display: none;
+  }
+
+  .num-pad {
+    grid-template-columns: repeat(8, 48px);
+    grid-auto-rows: 44px;
+  }
+
+  .num-pad .num-pad-ok {
+    grid-row: auto;
+  }
+
+  .modal-card,
+  #settings-modal .modal-card {
+    max-height: 96dvh;
+    height: 96dvh;
+  }
+}
+
+.sheet.is-short .left-rail {
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 6px;
+  row-gap: 6px;
+}
+
+.sheet.is-short .left-rail > * {
+  margin-top: 0 !important;
+  margin-bottom: 0;
+}
+
+.sheet.is-short .touch-tab {
+  top: 6px;
+  left: 60px;
+}
+
+.sheet.is-short .right-area {
+  top: 6px;
+  right: 6px;
+  bottom: 6px;
+}
+
+.sheet.is-short .right-rail {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+}
+
+.sheet.is-short #model-tools,
+.sheet.is-short #block-tools {
+  margin: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.sheet.is-short .side-tools,
+.sheet.is-short .view3d-controls {
+  padding: 4px;
+  gap: 4px;
+}
+
+.sheet.is-short #draw-keypad-panel {
+  width: 236px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "input confirm"
+    "keys keys";
+  gap: 5px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.sheet.is-short #size-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.sheet.is-short .size-input-row {
+  grid-area: input;
+  margin: 0;
+}
+
+.sheet.is-short .confirm-draw {
+  grid-area: confirm;
+  width: auto;
+  margin: 0;
+  padding-inline: 10px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.sheet.is-short .keys {
+  grid-area: keys;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0;
+  gap: 4px;
+}
+
+.sheet.is-short .keys button {
+  min-height: 40px;
+}
+
+.sheet.is-short .directions {
+  gap: 4px;
+}
+
+.sheet.is-short .sheet-panel {
+  padding: 6px;
+}
+
+
+/* Cột trái quá chật: xếp thành 2 cột (bảng khóa hướng sang cột thứ hai) */
+.left-rail.rail-wrap {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: 6px;
+}
+
+.left-rail.rail-wrap > * {
+  margin-top: 0 !important;
+  margin-bottom: 0;
+}
+
+/* Nút Tab không đè lên cột thứ hai của cột trái: xuống góc dưới */
+.sheet.is-short .touch-tab,
+.sheet:has(.left-rail.rail-wrap) .touch-tab {
+  top: auto;
+  bottom: 6px;
+}
+
+/* Điện thoại dọc: nút Tab ở góc trên, sát trái cột nút model (không đụng cột trái dù xếp 2 cột) */
+.sheet.is-narrow .touch-tab,
+.sheet.is-narrow:has(.left-rail.rail-wrap) .touch-tab {
+  top: 8px;
+  bottom: auto;
+  left: auto;
+  right: 66px;
+}
+
+@media (pointer: coarse) {
+  /* Bàn phím số đủ rộng để thanh 5 nút model phía trên mỗi nút >= 44px */
+  .sheet:not(.is-narrow):not(.is-short) .sheet-panel-right {
+    width: 248px;
+  }
+
+  #new,
+  #open-settings,
+  #save-menu-btn {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
+
+/* Điện thoại dọc: bảng khóa hướng thành một hàng ngang ← ↑ ↓ → ở giữa, ngay trên bàn phím số */
+.sheet.is-narrow #draw-directions-panel {
+  position: absolute;
+  left: calc(50vw - 8px);
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 5px;
+}
+
+.sheet.is-narrow #draw-directions-panel .directions {
+  grid-template-areas: "left up down right";
+  gap: 5px;
+}
+
+.sheet.is-narrow:not(.has-keypad) #draw-directions-panel {
+  bottom: 56px;
+}
+
+@media (max-width: 360px) {
+  .sheet.is-narrow #draw-directions-panel .directions button {
+    width: 40px;
+  }
+}
+
+/* Bảng đang ẩn luôn ẩn (các quy tắc display: grid ở trên có độ ưu tiên cao hơn [hidden]) */
+#draw-keypad-panel[hidden],
+#draw-directions-panel[hidden],
+.sheet-dock[hidden],
+.layer-panel[hidden] {
+  display: none !important;
+}
+
+/* Điện thoại dọc: danh mục model bắt đầu dưới nút Tab */
+.sheet.is-narrow .right-area .sheet-dock,
+.sheet.is-narrow .right-area .layer-panel {
+  margin-top: 52px;
+  max-height: calc(100% - 52px);
+}

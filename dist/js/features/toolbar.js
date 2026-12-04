@@ -717,12 +717,37 @@ const RAIL_GAP = 8;
  *   khi không vẽ thì về cột dọc căn giữa chiều cao.
  */
 function layoutSideRails() {
+  // Kiểu bố cục theo kích thước khung vẽ (không theo loại máy): hẹp = điện thoại dọc (bàn phím số thành thanh
+  // dưới đáy), thấp = điện thoại ngang (bàn phím số gọn bên phải, cột trái xếp thành 2 cột)
+  const sheet = $('sheet');
+  const keypadEl = $('draw-keypad-panel');
+  const narrow = Boolean(sheet && sheet.clientWidth < 600);
+  const short = Boolean(sheet && !narrow && sheet.clientHeight < 440);
+  if (sheet) {
+    sheet.classList.toggle('is-narrow', narrow);
+    sheet.classList.toggle('is-short', short);
+    const kpOpen = Boolean(keypadEl && !keypadEl.hidden);
+    sheet.classList.toggle('has-keypad', kpOpen);
+    sheet.style.setProperty('--kp-h', kpOpen && narrow ? `${keypadEl.offsetHeight}px` : '0px');
+  }
+
   const leftRail = document.querySelector('.left-rail');
-  if (leftRail) {
+  // Cột trái không đủ chỗ (VD điện thoại dọc nhỏ khi bàn phím số hiện): tự xếp thành 2 cột
+  let crowded = short;
+  if (leftRail && !short) {
+    const gapsH = [...leftRail.children].filter((c) => c.offsetHeight && getComputedStyle(c).position !== 'absolute').reduce((sum, c) => sum + c.offsetHeight + RAIL_GAP, 0);
+    crowded = gapsH > leftRail.clientHeight + RAIL_GAP;
+  }
+  leftRail?.classList.toggle('rail-wrap', crowded);
+  if (leftRail && crowded) {
+    // Thấp: cột trái tự xếp (CSS flex-wrap), bỏ căn giữa bằng margin
+    for (const id of ['edit-tools', 'view3d-controls']) if ($(id)) $(id).style.marginTop = '';
+  } else if (leftRail) {
     const railH = leftRail.clientHeight;
     const viewH = $('view-tools')?.offsetHeight || 0;
     const dirs = $('draw-directions-panel');
-    const dirsH = dirs && !dirs.hidden ? dirs.offsetHeight : 0;
+    // Bảng khóa hướng tách khỏi cột (điện thoại dọc: thanh ngang giữa đáy) thì không chiếm chỗ trong cột
+    const dirsH = dirs && !dirs.hidden && getComputedStyle(dirs).position !== 'absolute' ? dirs.offsetHeight : 0;
     for (const id of ['edit-tools', 'view3d-controls']) {
       const el = $(id);
       if (!el || !el.offsetHeight) continue;
@@ -739,10 +764,11 @@ function layoutSideRails() {
   const modelTools = ['model-tools', 'block-tools'].map($).find((el) => el && el.offsetHeight && !el.hidden);
   if (rightRail && modelTools) {
     const keypad = $('draw-keypad-panel');
-    const horizontal = Boolean(keypad && !keypad.hidden);
+    // Điện thoại (hẹp / thấp): cột nút model giữ dọc, bàn phím số nằm riêng (thanh đáy / bên cạnh)
+    const horizontal = Boolean(keypad && !keypad.hidden) && !narrow && !short;
     modelTools.classList.toggle('horizontal', horizontal);
     modelTools.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
-    if (horizontal) {
+    if (horizontal || short) {
       modelTools.style.marginTop = '';
     } else {
       const minimap = $('elevation-minimap');

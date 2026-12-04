@@ -2,7 +2,9 @@
 <html lang="vi" data-type="software">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#162e2b">
+  <meta name="description" content="Vẽ mặt bằng 2D, xem 3D, ghi dim và xuất DXF / DAE ngay trên trình duyệt — dùng được trên máy tính, máy tính bảng và điện thoại.">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <title>Mặt Bằng Studio</title>
@@ -19,10 +21,14 @@
     </div>
     <div class="actions">
       <div id="history-tools" class="tool-group header-tools" role="toolbar" aria-label="Xóa / Hoàn tác / Làm lại"></div>
-      <button id="new" type="button">Bản vẽ mới</button>
+      <button id="new" class="hdr-btn" type="button" aria-label="Bản vẽ mới" title="Bản vẽ mới">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/></svg>
+        <span class="btn-label">Bản vẽ mới</span>
+      </button>
       <div class="save-menu">
-        <button id="save-menu-btn" class="primary" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="save-menu">
-          Lưu <span class="caret" aria-hidden="true">▾</span>
+        <button id="save-menu-btn" class="primary hdr-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="save-menu" aria-label="Lưu và xuất file">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg>
+          <span class="btn-label">Lưu</span> <span class="caret" aria-hidden="true">▾</span>
         </button>
         <div id="save-menu" class="save-menu-list" hidden>
           <form id="save-name-form" class="save-name-form">
@@ -37,7 +43,10 @@
           <button id="export" type="button" class="save-item">Lưu .png <small>Ảnh màn hình hiện tại</small></button>
         </div>
       </div>
-      <button id="open-settings" type="button">Cài đặt</button>
+      <button id="open-settings" class="hdr-btn" type="button" aria-label="Cài đặt" title="Cài đặt">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+        <span class="btn-label">Cài đặt</span>
+      </button>
     </div>
   </header>
 

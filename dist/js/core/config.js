@@ -12,6 +12,7 @@ export const UNIT_FACTORS = {
 };
 
 export const DEFAULT_SETTINGS = {
+  toolBaseSize: 38,
   minimapOpacity: 50,
   directionOpacity: 50,
   keypadOpacity: 50,

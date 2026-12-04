@@ -1869,7 +1869,6 @@ button:active:not(:disabled) {
   #new,
   #open-settings,
   #save-menu-btn {
-    min-width: 44px;
     justify-content: center;
   }
 }
@@ -2595,6 +2594,15 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 
 body {
   --tool-scale: var(--desktop-tool-scale, 1);
+  --tool-size: calc(var(--tool-base-size, 38px) * var(--tool-scale));
+}
+
+header {
+  --action-size: var(--tool-size);
+}
+
+.sheet {
+  --action-size: var(--tool-size);
 }
 
 .sheet {
@@ -2610,18 +2618,31 @@ body.layout-portrait {
   --tool-scale: var(--portrait-tool-scale, 1);
 }
 
+body.layout-portrait header {
+  --action-size: min(var(--tool-size), calc((100vw - 28px) / 5));
+}
+
+body.layout-landscape header {
+  --action-size: min(var(--tool-size), 12dvh);
+}
+
 .sheet.is-short {
   --direction-scale: var(--landscape-direction-scale, 1);
   --keypad-scale: var(--landscape-keypad-scale, 1);
-  --rail-button: calc(clamp(29px, 8.5dvh, 56px) * var(--tool-scale));
+  --action-size: min(var(--tool-size), 13dvh);
+  --rail-button: var(--action-size);
+  --direction-button: calc(var(--landscape-direction-base, 36px) * var(--direction-scale));
   --landscape-pad: calc(clamp(174px, 23vw, 280px) * var(--keypad-scale));
+  --landscape-pad-space: calc(100% - var(--action-size) - 16px);
+  --landscape-pad-height: min(calc(460px * var(--keypad-scale)), calc(var(--landscape-pad-space) * var(--keypad-scale)), var(--landscape-pad-space));
 }
 
 .sheet.is-narrow {
   --direction-scale: var(--portrait-direction-scale, 1);
   --keypad-scale: var(--portrait-keypad-scale, 1);
   --direction-button: calc(clamp(30px, 10.5vw, 44px) * var(--direction-scale));
-  --portrait-tool-button: min(calc(clamp(30px, 9.5vw, 42px) * var(--tool-scale)), calc((100vw - 104px) / 5));
+  --action-size: min(var(--tool-size), calc((100vw - 44px) / 7));
+  --portrait-tool-button: var(--action-size);
 }
 
 .sheet.is-narrow #draw-keypad-panel {
@@ -2630,14 +2651,18 @@ body.layout-portrait {
 }
 
 .sheet.is-short #draw-keypad-panel {
-  max-height: calc(460px * var(--keypad-scale));
-  height: min(calc((100% - var(--rail-button) - 16px) * var(--keypad-scale)), calc(100% - var(--rail-button) - 16px));
+  height: var(--landscape-pad-height);
   top: auto;
 }
 
+.sheet.is-short.has-keypad :is(#model-tools, #block-tools) {
+  top: auto;
+  bottom: calc(var(--landscape-pad-height) + 4px);
+}
+
 .sheet.is-short #draw-directions-panel .directions button {
-  width: calc(var(--landscape-direction-base, 36px) * var(--direction-scale));
-  height: calc(var(--landscape-direction-base, 36px) * var(--direction-scale));
+  width: var(--direction-button);
+  height: var(--direction-button);
   min-width: 0;
   min-height: 0;
 }
@@ -2654,19 +2679,50 @@ body.layout-portrait {
   zoom: var(--direction-scale);
 }
 
-body:not(.layout-portrait):not(.layout-landscape) .sheet :is(.side-tools, .view3d-controls):not(.user-docked) .tool-btn-icon,
-.header-tools .tool-btn-icon {
-  zoom: var(--tool-scale);
+#sheet :is(.side-tools, .view3d-controls) .tool-btn-icon,
+body:is(.layout-portrait, .layout-landscape) header :is(.hdr-icon-only, .header-tools .tool-btn-icon),
+body header :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
+  flex: none;
+  width: var(--action-size);
+  height: var(--action-size);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
 }
 
-#sheet :is(#elevation-minimap, #draw-directions-panel) {
+#sheet #elevation-minimap {
   translate: 0 var(--dock-clearance-shift, 0px);
 }
 
-#sheet:has(#draw-directions-panel:not([hidden])) #touch-tab {
-  top: var(--tab-dock-top, 4px);
-  left: var(--tab-dock-left, 4px);
-  bottom: auto;
+#sheet:is(.is-narrow, .is-short) #touch-tab {
+  top: auto;
+  left: 4px;
+  bottom: calc(var(--direction-button) * 2 + 12px);
   right: auto;
-  translate: 0 -100%;
+  width: var(--action-size);
+  height: var(--action-size);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+#sheet.is-short:has(#view3d-controls:not([hidden])) #touch-tab {
+  display: none;
+}
+
+#sheet:is(.is-narrow, .is-short) .freehand-toggle {
+  top: 4px;
+  left: 50%;
+  right: auto;
+  translate: -50% 0;
+  height: var(--action-size);
+  min-height: 0;
+}
+
+#sheet.is-narrow:has(.freehand-toggle:not([hidden])) .left-rail {
+  padding-top: var(--portrait-toolbar-row);
+}
+
+#sheet.is-narrow:has(.freehand-toggle:not([hidden])) :is(#model-tools, #block-tools):not(.user-docked) {
+  top: calc(var(--portrait-toolbar-row) * 2);
 }

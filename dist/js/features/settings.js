@@ -26,6 +26,9 @@ const controlProfiles = ['desktop', 'portrait', 'landscape'];
 const controlSizes = ['tool', 'direction', 'keypad'];
 
 function syncControlSizes() {
+  const baseSize = state.settings.toolBaseSize;
+  $('tool-base-size').value = baseSize;
+  document.body.style.setProperty('--tool-base-size', `${baseSize}px`);
   const selected = $('control-size-profile').value;
   for (const profile of controlProfiles) {
     for (const control of controlSizes) {
@@ -41,6 +44,13 @@ function syncControlSizes() {
 }
 
 function initControlSizes() {
+  const baseSize = $('tool-base-size');
+  baseSize.addEventListener('change', () => {
+    const size = Number(baseSize.value);
+    if (!baseSize.value.trim() || !Number.isFinite(size)) return syncControlSizes();
+    updateSetting({ toolBaseSize: Math.round(Math.min(56, Math.max(28, size))) });
+    syncControlSizes();
+  });
   const profileSelect = $('control-size-profile');
   profileSelect.addEventListener('change', syncControlSizes);
   for (const control of controlSizes) {

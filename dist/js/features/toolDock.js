@@ -20,13 +20,15 @@ export function initToolDock() {
   const sheet = document.getElementById('sheet');
   if (!sheet) return;
   const groups = GROUPS.map((id) => document.getElementById(id)).filter(Boolean);
-  const directions = document.getElementById('draw-directions-panel');
   const minimap = document.getElementById('elevation-minimap');
-  const fixedPanels = [directions, minimap];
-  const shifts = new Map();
+  let minimapShift = 0;
   const placements = readPlacements();
   let drag;
   let suppressClick;
+
+  function isFixed(group) {
+    return sheet.classList.contains('is-short') && ['model-tools', 'block-tools'].includes(group.id);
+  }
 
   function place(group, x, y) {
     const host = group.offsetParent;
@@ -39,7 +41,7 @@ export function initToolDock() {
 
   function applyPlacement(group) {
     const entry = placements[group.id];
-    if (!entry || !EDGES.includes(entry.edge) || !Number.isFinite(entry.along)) {
+    if (isFixed(group) || !entry || !EDGES.includes(entry.edge) || !Number.isFinite(entry.along)) {
       group.classList.remove('user-docked');
       delete group.dataset.dockEdge;
       return;
@@ -122,7 +124,7 @@ export function initToolDock() {
     group.classList.add('dock-movable');
     group.addEventListener('pointerdown', (event) => {
       suppressClick = null;
-      if (drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, textarea')) return;
+      if (isFixed(group) || drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, textarea')) return;
       drag = { group, id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(beginDrag, HOLD_MS) };
     });
     for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
@@ -143,32 +145,24 @@ export function initToolDock() {
     for (const group of groups) {
       if (group !== drag?.group) applyPlacement(group);
     }
-    const topBars = groups
-      .filter((group) => group !== drag?.group && group.dataset.dockEdge === 'top' && group.offsetWidth)
-      .map((group) => group.getBoundingClientRect());
-    for (const panel of fixedPanels) {
-      if (!panel.offsetWidth) continue;
-      const rect = panel.getBoundingClientRect();
-      const naturalTop = rect.top - (shifts.get(panel) || 0);
-      const clearance = topBars.reduce((top, bar) => {
-        if (rect.left >= bar.right || rect.right <= bar.left) return top;
-        return Math.max(top, bar.bottom + INSET);
-      }, naturalTop);
-      const shift = clearance - naturalTop;
-      shifts.set(panel, shift);
-      panel.style.setProperty('--dock-clearance-shift', `${shift}px`);
+    if (!minimap.offsetWidth) return;
+    const rect = minimap.getBoundingClientRect();
+    const top = rect.top - minimapShift;
+    minimapShift = 0;
+    for (const group of groups) {
+      if (group === drag?.group || group.dataset.dockEdge !== 'top' || !group.offsetWidth) continue;
+      const bar = group.getBoundingClientRect();
+      if (rect.left >= bar.right || rect.right <= bar.left || top >= bar.bottom) continue;
+      const button = group.querySelector('.tool-btn-icon:not([hidden])');
+      const height = button?.getBoundingClientRect().height || bar.height;
+      minimapShift = Math.max(minimapShift, Math.min(height, bar.bottom - top));
     }
-    if (directions.offsetWidth) {
-      const rect = directions.getBoundingClientRect();
-      const bounds = sheet.getBoundingClientRect();
-      sheet.style.setProperty('--tab-dock-top', `${rect.top - bounds.top - INSET}px`);
-      sheet.style.setProperty('--tab-dock-left', `${rect.left - bounds.left + INSET}px`);
-    }
+    minimap.style.setProperty('--dock-clearance-shift', `${minimapShift}px`);
   }
   const observer = new ResizeObserver(layout);
   observer.observe(sheet);
   const visibility = new MutationObserver(layout);
-  for (const group of [...groups, ...fixedPanels]) {
+  for (const group of [...groups, minimap]) {
     observer.observe(group);
     visibility.observe(group, { attributeFilter: ['hidden'] });
   }

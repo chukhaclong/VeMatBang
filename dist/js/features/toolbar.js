@@ -141,18 +141,18 @@ function getVisibleModelsForDock(dockType) {
   );
 }
 
-function syncDockPanels(mode) {
+function syncDockPanels(mode, pickedFromDock) {
   const cfg =
     mode === 'select' || mode === 'move' || mode === 'rotate' || mode === 'wall'
       ? null
       : getModelConfig(mode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
 
-  const is3d = state.viewMode === '3d';
-  const isDoor = !is3d && dockType === 'door' && getVisibleModelsForDock('door').length > 1;
-  const isFurniture = !is3d && dockType === 'furniture' && getVisibleModelsForDock('furniture').length > 1;
+  const showDock = state.viewMode !== '3d' && !(pickedFromDock && isTouchUI());
+  const isDoor = showDock && dockType === 'door' && getVisibleModelsForDock('door').length > 1;
+  const isFurniture = showDock && dockType === 'furniture' && getVisibleModelsForDock('furniture').length > 1;
   const isConstruction =
-    !is3d && dockType === 'construction' && getVisibleModelsForDock('construction').length > 1;
+    showDock && dockType === 'construction' && getVisibleModelsForDock('construction').length > 1;
 
   const doorDock = $('door-dock');
   const furnitureDock = $('furniture-dock');
@@ -163,6 +163,10 @@ function syncDockPanels(mode) {
   if (furnitureDock) furnitureDock.hidden = !isFurniture;
   if (constructionDock) constructionDock.hidden = !isConstruction;
   if (sheet) sheet.classList.toggle('has-dock', isDoor || isFurniture || isConstruction);
+}
+
+function selectDockModel(mode) {
+  setMode(mode, { pickedFromDock: true });
 }
 
 export function syncRotateControls() {
@@ -504,7 +508,7 @@ export function rebuildToolDocks() {
       (m) => m.group === 'door' && isModelVisibleInView(m.key, state.viewMode, 'door')
     );
     for (const model of doorModels) {
-      const btn = createButton(doorCat, model.label, () => setMode(model.key), `mode-${model.key}`);
+      const btn = createButton(doorCat, model.label, () => selectDockModel(model.key), `mode-${model.key}`);
       btn.classList.toggle('active', state.mode === model.key);
     }
     doorDock.append(doorCat);
@@ -527,7 +531,7 @@ export function rebuildToolDocks() {
       col.append(heading);
 
       for (const model of catModels) {
-        const btn = createButton(col, model.label, () => setMode(model.key), `mode-${model.key}`);
+        const btn = createButton(col, model.label, () => selectDockModel(model.key), `mode-${model.key}`);
         btn.classList.toggle('active', state.mode === model.key);
       }
       furnitureDock.append(col);
@@ -574,7 +578,7 @@ export function setViewMode(nextViewMode) {
 }
 
 /** Chuyển sang chế độ thao tác mới và cập nhật trạng thái thanh công cụ + dock cạnh phải. */
-export function setMode(nextMode) {
+export function setMode(nextMode, { pickedFromDock = false } = {}) {
   if (state.mode !== nextMode) {
     state.sizeFieldCleared = false;
     state.columnMode = false;
@@ -637,7 +641,7 @@ export function setMode(nextMode) {
   }
 
   rebuildToolDocks();
-  syncDockPanels(nextMode);
+  syncDockPanels(nextMode, pickedFromDock);
   syncRotateControls();
   syncWallViewBar();
   syncSizeInputForMode(nextMode);
@@ -895,18 +899,19 @@ export function initToolbar() {
   );
 
 
-  initConstructionDock(setMode);
+  initConstructionDock(selectDockModel);
   rebuildToolDocks();
 
   // Nút Tab cho cảm ứng: phát phím Tab như bàn phím
   const touchTab = $('touch-tab');
   const syncTouchTab = () => {
     const on = isTouchUI();
-    if (touchTab) touchTab.hidden = !on;
+    if (touchTab) touchTab.hidden = !on || !state.settings.showTouchTab;
     $('sheet')?.classList.toggle('touch-ui', on);
   };
   syncTouchTab();
   onTouchUI(syncTouchTab);
+  onSync(syncTouchTab);
   onTouchUI(() => {
     if (state.mode === 'wall') syncSizeInputForMode(state.mode);
   });

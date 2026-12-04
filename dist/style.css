@@ -2710,19 +2710,27 @@ body header :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   display: none;
 }
 
-#sheet:is(.is-narrow, .is-short) .freehand-toggle {
-  top: 4px;
-  left: 50%;
-  right: auto;
-  translate: -50% 0;
+header .freehand-toggle {
+  position: static;
+  translate: none;
+  flex: none;
   height: var(--action-size);
   min-height: 0;
+  padding-inline: 8px;
 }
 
-#sheet.is-narrow:has(.freehand-toggle:not([hidden])) .left-rail {
-  padding-top: var(--portrait-toolbar-row);
+body.layout-portrait header .freehand-toggle {
+  order: 1;
 }
 
-#sheet.is-narrow:has(.freehand-toggle:not([hidden])) :is(#model-tools, #block-tools):not(.user-docked) {
-  top: calc(var(--portrait-toolbar-row) * 2);
+#sheet.has-top-action-dock {
+  --view-dock-shift: calc(var(--action-size) + 12px);
+}
+
+#sheet.has-top-action-dock #view-tools:not(.user-docked) {
+  translate: 0 var(--view-dock-shift);
+}
+
+#sheet.is-narrow.has-top-action-dock :is(#model-tools, #block-tools):not(.user-docked) {
+  top: calc(var(--portrait-toolbar-row) + var(--view-dock-shift));
 }

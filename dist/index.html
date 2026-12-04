@@ -20,6 +20,7 @@
       </div>
     </div>
     <div class="actions">
+      <button id="toggle-freehand" class="freehand-toggle" type="button" aria-pressed="false" hidden>Vẽ tay</button>
       <div id="history-tools" class="tool-group header-tools" role="toolbar" aria-label="Xóa / Hoàn tác / Làm lại"></div>
       <button id="new" class="hdr-btn hdr-icon-only" type="button" aria-label="Bản vẽ mới" title="Bản vẽ mới">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/></svg>
@@ -52,7 +53,6 @@
       <div id="sheet" class="sheet">
         <canvas id="plan" aria-label="Lưới vẽ mặt bằng 2D"></canvas>
         <div id="sheet-title" class="sheet-title">MẶT BẰNG <span>/ 2D</span></div>
-        <button id="toggle-freehand" class="freehand-toggle" type="button" aria-pressed="false" hidden>Vẽ tay</button>
 
         <!-- Ô sửa trực tiếp giá trị khi click vào dim -->
         <form id="dim-edit-popover" class="dim-edit-popover" hidden>
@@ -215,6 +215,10 @@
 
       <div class="settings-content">
       <div class="tab-panel" data-tab-panel="general">
+        <label class="check">
+          <input type="checkbox" id="show-touch-tab">
+          Hiện nút Tab trên thiết bị cảm ứng
+        </label>
         <div class="setting-row">
           <label for="tool-base-size">Kích thước chuẩn của nút tác vụ (px)</label>
           <input id="tool-base-size" type="number" min="28" max="56" step="1" value="38">

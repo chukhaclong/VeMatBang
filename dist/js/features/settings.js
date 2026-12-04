@@ -508,6 +508,14 @@ export function initSettings() {
   applySettingsToDom();
   initPanelOpacity();
   initControlSizes();
+  const showTouchTab = $('show-touch-tab');
+  const syncTouchTabSetting = () => { showTouchTab.checked = state.settings.showTouchTab; };
+  syncTouchTabSetting();
+  onSync(syncTouchTabSetting);
+  showTouchTab.onchange = () => {
+    updateSetting({ showTouchTab: showTouchTab.checked });
+    sync();
+  };
 
   $('open-settings').onclick = openSettingsModal;
   $('settings-close').onclick = closeSettingsModal;

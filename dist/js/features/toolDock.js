@@ -145,12 +145,14 @@ export function initToolDock() {
     for (const group of groups) {
       if (group !== drag?.group) applyPlacement(group);
     }
+    const topBars = groups.filter((group) =>
+      group.id !== 'view-tools' && group !== drag?.group && group.dataset.dockEdge === 'top' && group.offsetWidth);
+    sheet.classList.toggle('has-top-action-dock', topBars.length > 0);
     if (!minimap.offsetWidth) return;
     const rect = minimap.getBoundingClientRect();
     const top = rect.top - minimapShift;
     minimapShift = 0;
-    for (const group of groups) {
-      if (group === drag?.group || group.dataset.dockEdge !== 'top' || !group.offsetWidth) continue;
+    for (const group of topBars) {
       const bar = group.getBoundingClientRect();
       if (rect.left >= bar.right || rect.right <= bar.left || top >= bar.bottom) continue;
       const button = group.querySelector('.tool-btn-icon:not([hidden])');

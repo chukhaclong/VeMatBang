@@ -363,6 +363,8 @@ function updateSetting(patch, { refreshSizeInput = false } = {}) {
     if (!state.hasTypedSize) {
       syncSizeInputForMode(state.mode);
     } else {
+      const unitEl = $('size-unit');
+      if (unitEl) unitEl.textContent = state.settings.unit;
       const label = $('size-label');
       if (label) {
         label.textContent =

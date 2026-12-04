@@ -129,6 +129,8 @@ export function syncSizeInputForMode(mode) {
   if (!field) return;
 
   const { unit } = state.settings;
+  const unitEl = $('size-unit');
+  if (unitEl) unitEl.textContent = unit;
   const keepCleared = state.sizeFieldCleared && !state.hasTypedSize;
 
   if (isMoveActive) {

@@ -721,8 +721,13 @@ function layoutSideRails() {
   // dưới đáy), thấp = điện thoại ngang (bàn phím số gọn bên phải, cột trái xếp thành 2 cột)
   const sheet = $('sheet');
   const keypadEl = $('draw-keypad-panel');
-  const narrow = Boolean(sheet && sheet.clientWidth < 600);
-  const short = Boolean(sheet && !narrow && sheet.clientHeight < 440);
+  if (!sheet) return;
+  const landscape = window.matchMedia('(orientation: landscape)').matches;
+  const compact = isTouchUI() || window.matchMedia('(max-width: 640px), (max-height: 620px)').matches;
+  const narrow = compact && !landscape;
+  const short = compact && landscape;
+  document.body.classList.toggle('layout-portrait', narrow);
+  document.body.classList.toggle('layout-landscape', short);
   if (sheet) {
     sheet.classList.toggle('is-narrow', narrow);
     sheet.classList.toggle('is-short', short);
@@ -730,6 +735,22 @@ function layoutSideRails() {
     sheet.classList.toggle('has-keypad', kpOpen);
     sheet.style.setProperty('--kp-h', kpOpen && narrow ? `${keypadEl.offsetHeight}px` : '0px');
   }
+
+  // Điện thoại (dọc / ngang): CSS tự đặt chỗ từng cụm nút, bỏ căn lề bằng JS
+  if (narrow || short) {
+    document.querySelector('.left-rail')?.classList.remove('rail-wrap');
+    for (const id of ['edit-tools', 'view3d-controls', 'model-tools', 'block-tools']) {
+      const el = $(id);
+      if (!el) continue;
+      el.style.marginTop = '';
+      el.classList.remove('horizontal');
+    }
+    for (const id of ['view-tools', 'model-tools', 'block-tools']) {
+      $(id)?.setAttribute('aria-orientation', short ? 'horizontal' : 'vertical');
+    }
+    return;
+  }
+  $('view-tools')?.setAttribute('aria-orientation', 'vertical');
 
   const leftRail = document.querySelector('.left-rail');
   // Cột trái không đủ chỗ (VD điện thoại dọc nhỏ khi bàn phím số hiện): tự xếp thành 2 cột
@@ -795,6 +816,7 @@ function watchSideRails() {
   new MutationObserver(schedule).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(sheet);
   window.addEventListener('resize', schedule);
+  onTouchUI(schedule);
   onSync(schedule);
   schedule();
 }

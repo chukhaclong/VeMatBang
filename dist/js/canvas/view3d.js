@@ -941,7 +941,8 @@ function drawShadows(ctx, cam, shadows) {
 function drawCompass(ctx, viewport, yawDeg, pitchDeg) {
   const r = 22;
   const cx = viewport.width - r - 18;
-  const cy = r + 18;
+  // Điện thoại ngang: nút khối tường nằm ngang ở góc phải trên — hạ la bàn xuống dưới
+  const cy = r + 18 + (document.getElementById('sheet')?.classList.contains('is-short') ? 48 : 0);
   const yaw = (yawDeg * Math.PI) / 180;
   const squash = Math.max(0.25, Math.cos((pitchDeg * Math.PI) / 180));
   const dir = (dx, dy) => {

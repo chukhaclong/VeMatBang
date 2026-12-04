@@ -748,13 +748,15 @@ function layoutSideRails() {
     }
     for (const id of ['view-tools', 'edit-tools', 'view3d-controls', 'model-tools', 'block-tools']) {
       const horizontal = narrow || ['view-tools', 'model-tools', 'block-tools'].includes(id);
-      $(id)?.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+      const group = $(id);
+      if (!group?.classList.contains('user-docked')) group?.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
     }
     return;
   }
-  $('view-tools')?.setAttribute('aria-orientation', 'vertical');
-  $('edit-tools')?.setAttribute('aria-orientation', 'vertical');
-  $('view3d-controls')?.setAttribute('aria-orientation', 'vertical');
+  for (const id of ['view-tools', 'edit-tools', 'view3d-controls']) {
+    const group = $(id);
+    if (!group?.classList.contains('user-docked')) group?.setAttribute('aria-orientation', 'vertical');
+  }
 
   const leftRail = document.querySelector('.left-rail');
   // Cột trái không đủ chỗ (VD điện thoại dọc nhỏ khi bàn phím số hiện): tự xếp thành 2 cột
@@ -792,7 +794,9 @@ function layoutSideRails() {
     // Điện thoại (hẹp / thấp): cột nút model giữ dọc, bàn phím số nằm riêng (thanh đáy / bên cạnh)
     const horizontal = Boolean(keypad && !keypad.hidden) && !narrow && !short;
     modelTools.classList.toggle('horizontal', horizontal);
-    modelTools.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+    if (!modelTools.classList.contains('user-docked')) {
+      modelTools.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
+    }
     if (horizontal || short) {
       modelTools.style.marginTop = '';
     } else {

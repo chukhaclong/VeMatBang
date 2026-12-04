@@ -2505,3 +2505,67 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
     min-height: 28px;
   }
 }
+
+/* Cụm mũi tên chỉ gồm bốn nút, kể cả khi đặt ở cạnh khác. */
+#sheet #draw-directions-panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dock-movable {
+  touch-action: none;
+  user-select: none;
+}
+
+#sheet .user-docked {
+  position: absolute !important;
+  inset: var(--dock-y, 4px) auto auto var(--dock-x, 4px) !important;
+  margin: 0 !important;
+  transform: none !important;
+  align-self: auto;
+  width: max-content;
+  max-width: calc(100vw - 8px);
+  z-index: 12;
+}
+
+#sheet #draw-keypad-panel.user-docked {
+  width: min(260px, calc(100vw - 8px));
+}
+
+#sheet #elevation-minimap.user-docked {
+  width: 164px;
+}
+
+#sheet :is(.side-tools, .view3d-controls).user-docked {
+  flex-direction: row !important;
+}
+
+#sheet :is(.side-tools, .view3d-controls).user-docked:is([data-dock-edge="left"], [data-dock-edge="right"]) {
+  flex-direction: column !important;
+}
+
+#sheet .user-docked .tool-btn-icon {
+  flex: none;
+  width: clamp(30px, 8vw, 40px);
+  height: clamp(30px, 8vw, 40px);
+}
+
+#sheet .user-docked .view3d-controls-divider {
+  display: none;
+}
+
+#sheet #draw-directions-panel.user-docked .directions {
+  grid-template-areas: "up left down right";
+}
+
+#sheet #draw-directions-panel.user-docked:is([data-dock-edge="left"], [data-dock-edge="right"]) .directions {
+  grid-template-areas: "up" "left" "down" "right";
+}
+
+#sheet .user-docked.dock-dragging {
+  opacity: 1;
+  cursor: grabbing;
+  z-index: 29;
+}

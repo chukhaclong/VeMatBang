@@ -17,6 +17,7 @@ import { initSaveMenu } from './features/saveMenu.js';
 import { initSettings } from './features/settings.js';
 import { initShortcuts } from './features/shortcuts.js';
 import { initToolbar, setMode } from './features/toolbar.js';
+import { initToolDock } from './features/toolDock.js';
 import { initWallBuilder } from './features/wallBuilder.js';
 
 function bootstrap() {
@@ -33,6 +34,7 @@ function bootstrap() {
   initSettings();
   initShortcuts();
   initNumPad();
+  initToolDock();
 
   setMode('select');
   sync();

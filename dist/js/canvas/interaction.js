@@ -391,6 +391,14 @@ function getTwoFingerMidpoint() {
   return [(pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2];
 }
 
+function getTwoFingerDistance() {
+  const pts = [...activePointers.values()];
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+}
+
+let lastPinchDist = 0;
+
 function onPointerDown(event) {
   const canvas = $('plan');
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -400,11 +408,14 @@ function onPointerDown(event) {
     return;
   }
 
-  // Chạm 2 ngón tay để trượt khung nhìn (pan)
+  // Chạm 2 ngón tay để thu phóng (pinch-to-zoom) và trượt khung nhìn (pan) cho cả 2D và 3D
   if (activePointers.size === 2) {
     state.moveDrag = null;
+    state.moveDrag3d = null;
+    state.drag = undefined;
     state.start = undefined;
     lastPinchMid = getTwoFingerMidpoint();
+    lastPinchDist = getTwoFingerDistance();
     return;
   }
 
@@ -612,12 +623,18 @@ function onPointerMove(event) {
     return;
   }
 
-  // Pan bằng 2 ngón tay trên màn cảm ứng
+  // 2 ngón tay: tách/chụm để thu phóng + cùng di để pan khung nhìn (cả 2D và 3D)
   if (activePointers.size === 2 && lastPinchMid) {
     const mid = getTwoFingerMidpoint();
+    const dist = getTwoFingerDistance();
     state.viewport.origin[0] += mid[0] - lastPinchMid[0];
     state.viewport.origin[1] += mid[1] - lastPinchMid[1];
+    if (lastPinchDist > 8 && dist > 8) {
+      const rect = $('plan').getBoundingClientRect();
+      zoomBy(dist / lastPinchDist, mid[0] - rect.left, mid[1] - rect.top);
+    }
     lastPinchMid = mid;
+    lastPinchDist = dist;
     draw();
     return;
   }

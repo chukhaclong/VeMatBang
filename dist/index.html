@@ -205,14 +205,30 @@
       </div>
 
       <div class="tabs" id="settings-tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="grid" role="tab" aria-selected="true">Lưới</button>
+        <button type="button" class="tab-btn active" data-tab="general" role="tab" aria-selected="true">Cài đặt chung</button>
+        <button type="button" class="tab-btn" data-tab="grid" role="tab" aria-selected="false">Lưới</button>
         <button type="button" class="tab-btn" data-tab="unit" role="tab" aria-selected="false">Đơn Vị</button>
         <button type="button" class="tab-btn" data-tab="wall" role="tab" aria-selected="false">Tường</button>
         <button type="button" class="tab-btn" data-tab="dimension" role="tab" aria-selected="false">Dimension</button>
         <button type="button" class="tab-btn" data-tab="models" role="tab" aria-selected="false">Model 2D</button>
       </div>
 
-      <div class="tab-panel" data-tab-panel="grid">
+      <div class="tab-panel" data-tab-panel="general">
+        <div class="setting-row">
+          <label for="minimap-opacity">Độ hiển thị bản đồ mini khi rảnh <output id="minimap-opacity-value" for="minimap-opacity">50%</output></label>
+          <input id="minimap-opacity" type="range" min="10" max="100" value="50">
+        </div>
+        <div class="setting-row">
+          <label for="direction-opacity">Độ hiển thị cụm mũi tên khi rảnh <output id="direction-opacity-value" for="direction-opacity">50%</output></label>
+          <input id="direction-opacity" type="range" min="10" max="100" value="50">
+        </div>
+        <div class="setting-row">
+          <label for="keypad-opacity">Độ hiển thị bảng số khi rảnh <output id="keypad-opacity-value" for="keypad-opacity">50%</output></label>
+          <input id="keypad-opacity" type="range" min="10" max="100" value="50">
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="grid" hidden>
         <label class="check">
           <input type="checkbox" id="show-grid" checked>
           Bật lưới

@@ -746,12 +746,15 @@ function layoutSideRails() {
       el.style.marginTop = '';
       el.classList.remove('horizontal');
     }
-    for (const id of ['view-tools', 'model-tools', 'block-tools']) {
-      $(id)?.setAttribute('aria-orientation', short ? 'horizontal' : 'vertical');
+    for (const id of ['view-tools', 'edit-tools', 'view3d-controls', 'model-tools', 'block-tools']) {
+      const horizontal = narrow || ['view-tools', 'model-tools', 'block-tools'].includes(id);
+      $(id)?.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
     }
     return;
   }
   $('view-tools')?.setAttribute('aria-orientation', 'vertical');
+  $('edit-tools')?.setAttribute('aria-orientation', 'vertical');
+  $('view3d-controls')?.setAttribute('aria-orientation', 'vertical');
 
   const leftRail = document.querySelector('.left-rail');
   // Cột trái không đủ chỗ (VD điện thoại dọc nhỏ khi bàn phím số hiện): tự xếp thành 2 cột

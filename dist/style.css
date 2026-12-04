@@ -2202,15 +2202,6 @@ button:active:not(:disabled) {
   flex-direction: column;
 }
 
-.sheet.is-narrow.has-keypad :is(#model-tools, #block-tools) {
-  top: calc(50% - 80px);
-}
-
-.sheet.is-narrow:has(#elevation-minimap:not([hidden])) :is(#model-tools, #block-tools) {
-  top: 172px;
-  transform: none;
-}
-
 .sheet.is-narrow #draw-keypad-panel {
   left: 144px;
   width: auto;
@@ -2408,8 +2399,97 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   bottom: calc(var(--direction-button) * 2 + 22px);
 }
 
-.sheet.is-narrow.has-keypad :is(#model-tools, #block-tools) {
-  top: min(43%, calc(100% - var(--kp-h, 0px) - var(--portrait-tool-button) * 2.5 - 20px));
+#sheet :is(#elevation-minimap, #draw-directions-panel, #draw-keypad-panel) {
+  opacity: var(--idle-panel-opacity, 0.5);
+  transition: opacity 150ms ease;
+}
+
+#sheet :is(#elevation-minimap, #draw-directions-panel, #draw-keypad-panel):is(.panel-in-use, :active, :has(:focus-visible)) {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #sheet :is(#elevation-minimap, #draw-directions-panel, #draw-keypad-panel):hover {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sheet :is(#elevation-minimap, #draw-directions-panel, #draw-keypad-panel) {
+    transition: none;
+  }
+}
+
+/* Màn đứng: hai hàng công cụ sát tiêu đề, mũi tên và bảng số vẫn ở hai góc dưới. */
+.sheet.is-narrow {
+  --portrait-tool-button: clamp(30px, 9.5vw, 42px);
+  --portrait-toolbar-row: calc(var(--portrait-tool-button) + 14px);
+}
+
+.sheet.is-narrow .left-rail {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sheet.is-narrow :is(#view-tools, #edit-tools, #view3d-controls) {
+  position: static;
+  transform: none;
+  flex-direction: row;
+}
+
+.sheet.is-narrow #view3d-controls {
+  --portrait-tool-button: clamp(24px, calc((100vw - 102px) / 5), 42px);
+}
+
+.sheet.is-narrow .view3d-controls-divider {
+  display: none;
+}
+
+.sheet.is-narrow :is(#model-tools, #block-tools) {
+  top: var(--portrait-toolbar-row);
+  left: 0;
+  right: auto;
+  transform: none;
+  flex-direction: row;
+}
+
+.sheet.is-narrow .touch-tab,
+.sheet.is-narrow:has(#draw-directions-panel:not([hidden])) .touch-tab {
+  top: 4px;
+  right: 4px;
+  left: auto;
+  bottom: auto;
+  height: calc(var(--portrait-tool-button) + 8px);
+  min-width: 38px;
+  min-height: 0;
+  padding-inline: 6px;
+}
+
+.sheet.is-narrow:has(#view3d-controls:not([hidden])) .touch-tab {
+  display: none;
+}
+
+.sheet.is-narrow .freehand-toggle {
+  top: calc(var(--portrait-toolbar-row) + 4px);
+  right: 4px;
+  left: auto;
+  translate: none;
+  height: calc(var(--portrait-tool-button) + 8px);
+  min-height: 0;
+  padding-inline: 8px;
+}
+
+.sheet.is-narrow #elevation-minimap,
+.sheet.is-narrow .sheet-dock {
+  top: calc(var(--portrait-toolbar-row) * 2);
+  right: 0;
+}
+
+.sheet.is-narrow .rotate-controls {
+  top: calc(var(--portrait-toolbar-row) * 2 + 4px);
+  max-width: calc(100% - 16px);
 }
 
 @media (max-height: 390px) and (orientation: landscape) {

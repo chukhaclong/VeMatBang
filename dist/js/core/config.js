@@ -12,6 +12,9 @@ export const UNIT_FACTORS = {
 };
 
 export const DEFAULT_SETTINGS = {
+  minimapOpacity: 50,
+  directionOpacity: 50,
+  keypadOpacity: 50,
   showGrid: true,
   gridSpacing: 0.25,
   unit: 'm',

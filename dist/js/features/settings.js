@@ -13,7 +13,7 @@ import {
   removeCustomModel,
   updateModelConfig,
 } from '../core/modelCatalog.js';
-import { setCoords, setNotice, state, sync } from '../core/state.js';
+import { onSync, setCoords, setNotice, state, sync } from '../core/state.js';
 import { saveSettings } from '../core/storage.js';
 import { formatNumber, metersToUnit, unitToMeters } from '../core/units.js';
 import { draw, drawElevationOpening, renderItem } from '../canvas/renderer.js';
@@ -21,6 +21,46 @@ import { getAllConstructionLibraryItems } from './constructionLibrary.js';
 import { syncSizeInputForMode } from './wallBuilder.js';
 
 let catalogChangeHandler = null;
+
+const floatingPanels = [
+  ['minimap-opacity', 'minimapOpacity', 'elevation-minimap'],
+  ['direction-opacity', 'directionOpacity', 'draw-directions-panel'],
+  ['keypad-opacity', 'keypadOpacity', 'draw-keypad-panel'],
+];
+
+function syncPanelOpacity() {
+  for (const [id, key, panelId] of floatingPanels) {
+    const saved = state.settings[key];
+    const percent = Number.isFinite(saved) ? Math.round(Math.min(100, Math.max(10, saved))) : 50;
+    $(id).value = String(percent);
+    $(`${id}-value`).textContent = `${percent}%`;
+    $(panelId).style.setProperty('--idle-panel-opacity', String(percent / 100));
+  }
+}
+
+function initPanelOpacity() {
+  for (const [id, key, panelId] of floatingPanels) {
+    const field = $(id);
+    field.addEventListener('input', () => {
+      state.settings = { ...state.settings, [key]: Number(field.value) };
+      syncPanelOpacity();
+    });
+    field.addEventListener('change', () => saveSettings(state.settings));
+
+    const panel = $(panelId);
+    let fadeTimer;
+    const showPanel = () => {
+      clearTimeout(fadeTimer);
+      panel.classList.add('panel-in-use');
+      fadeTimer = setTimeout(() => panel.classList.remove('panel-in-use'), 900);
+    };
+    panel.addEventListener('pointerdown', showPanel);
+    panel.addEventListener('click', showPanel);
+    panel.addEventListener('input', showPanel);
+  }
+  syncPanelOpacity();
+  onSync(syncPanelOpacity);
+}
 
 async function readImportedModelFile(file) {
   const name = file.name || 'Model';
@@ -415,6 +455,7 @@ function closeSettingsModal() {
 /** Khởi tạo nút Cài đặt, chuyển tab và lắng nghe thay đổi tất cả tùy chọn. */
 export function initSettings() {
   applySettingsToDom();
+  initPanelOpacity();
 
   $('open-settings').onclick = openSettingsModal;
   $('settings-close').onclick = closeSettingsModal;

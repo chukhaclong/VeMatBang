@@ -22,6 +22,7 @@ import {
 import { commitChange } from '../core/history.js';
 import { getModelConfig, isCustomModelKey } from '../core/modelCatalog.js';
 import { setNotice, state } from '../core/state.js';
+import { isTouchUI } from '../core/touch.js';
 import { formatLength, formatNumber } from '../core/units.js';
 import { draw } from '../canvas/renderer.js';
 import { getConstructionItemMeta, isConstructionMode } from './constructionLibrary.js';
@@ -49,7 +50,22 @@ export function addWall(from, to, align = state.wallAlign) {
   setNotice(`Đã thêm tường (${tag}) ${formatLength(length, state.settings)}.`);
 }
 
-/** Chuyển đổi chế độ đo kích thước tường (Ng/Tr) hoặc đảo vế dim của tường đang chọn. */
+export function toggleFreehandWall() {
+  if (state.mode !== 'wall' || state.viewMode !== 'plan') return;
+  state.freehandMode = !state.freehandMode;
+  state.columnMode = false;
+  state.freeStroke = null;
+  state.start = undefined;
+  state.lockedDir = null;
+  state.hasTypedSize = false;
+  syncSizeInputForMode(state.mode);
+  setNotice(state.freehandMode
+    ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường.'
+    : 'Đã tắt vẽ tay. Chạm để đặt điểm đầu hoặc bấm Tab để đổi Ng / Tr / Cột.');
+  draw();
+}
+
+/** Chuyển đổi cách vẽ tường hoặc đảo vế dim của tường đang chọn. */
 export function toggleWallAlign() {
   if (state.mode === 'select' && state.selected >= 0 && state.items[state.selected]?.type === 'wall') {
     const idx = state.selected;
@@ -61,14 +77,17 @@ export function toggleWallAlign() {
     return;
   }
 
-  // Đang vẽ tường: Tab xoay vòng Ngoài (Ng) → Trong (Tr) → Cột → Ngoài (Ng)
+  const touch = isTouchUI();
+  // Trên cảm ứng, Vẽ tay có nút riêng. Bấm Tab khi đang vẽ tay sẽ chuyển về Ng.
   if (state.mode === 'wall') {
     if (state.freehandMode) {
       state.freehandMode = false;
+      state.freeStroke = null;
       state.wallAlign = 'outer';
     } else if (state.columnMode) {
       state.columnMode = false;
-      state.freehandMode = true;
+      state.freehandMode = !touch;
+      if (touch) state.wallAlign = 'outer';
       state.start = undefined;
       state.lockedDir = null;
     } else if (state.wallAlign === 'outer') {
@@ -84,10 +103,11 @@ export function toggleWallAlign() {
   const msg = state.freehandMode
     ? 'Chế độ vẽ Tay: kéo một nét theo hướng tường, thả ra để tự nhận thành đoạn tường thẳng (Tab để về Ngoài).'
     : state.columnMode
-    ? 'Chế độ Cột: rê chuột lên tường để xem trước, click để đánh dấu cột (Tab để sang vẽ Tay).'
+    ? `Chế độ Cột: chọn vị trí trên tường để đánh dấu cột (Tab để sang ${touch ? 'Ngoài' : 'vẽ Tay'}).`
     : state.wallAlign === 'outer'
       ? 'Chế độ tường: Ngoài (Ng) — nhấn Tab để đổi sang Trong (Tr).'
       : 'Chế độ tường: Trong (Tr) — nhấn Tab để đổi sang chế độ Cột.';
+  syncSizeInputForMode(state.mode);
   setNotice(msg);
   draw();
 }
@@ -111,7 +131,14 @@ export function syncSizeInputForMode(mode) {
   const isCustom = isCustomModelKey(mode);
   const isDrawingMode = mode === 'wall' || Boolean(SYMBOLS[mode]) || Boolean(conMeta) || isCustom;
   const isMoveActive = mode === 'move' && state.selected >= 0;
-  const visible = isDrawingMode || isMoveActive;
+  const freehand = mode === 'wall' && state.viewMode === 'plan' && state.freehandMode;
+  const visible = !freehand && (isDrawingMode || isMoveActive);
+  const freehandButton = $('toggle-freehand');
+  if (freehandButton) {
+    freehandButton.hidden = !(isTouchUI() && mode === 'wall' && state.viewMode === 'plan');
+    freehandButton.classList.toggle('active', freehand);
+    freehandButton.setAttribute('aria-pressed', String(freehand));
+  }
 
   const directionsPanel = $('draw-directions-panel');
   const keypadPanel = $('draw-keypad-panel');

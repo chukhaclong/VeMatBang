@@ -52,6 +52,7 @@
       <div id="sheet" class="sheet">
         <canvas id="plan" aria-label="Lưới vẽ mặt bằng 2D"></canvas>
         <div id="sheet-title" class="sheet-title">MẶT BẰNG <span>/ 2D</span></div>
+        <button id="toggle-freehand" class="freehand-toggle" type="button" aria-pressed="false" hidden>Vẽ tay</button>
 
         <!-- Ô sửa trực tiếp giá trị khi click vào dim -->
         <form id="dim-edit-popover" class="dim-edit-popover" hidden>
@@ -142,7 +143,7 @@
         <!-- Cột trái: 3D/2D + Mặt bằng/Tường ở góc trên; Chọn / Di chuyển / Xoay (2D) hoặc điều hướng 3D ở giữa;
              bảng khóa hướng (khi vẽ / di chuyển) ở góc dưới, đẩy cụm nút lên trên -->
         <!-- Nút Tab cho cảm ứng (điện thoại / máy tính bảng): cạnh trong nút 3D/2D -->
-        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi chế độ vẽ tường (Ng / Tr / Cột / Tay), đảo bên dim…">Tab</button>
+        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi chế độ vẽ tường (Ng / Tr / Cột), đảo bên dim…">Tab</button>
 
         <div class="left-rail">
           <div id="view-tools" class="side-tools" role="toolbar" aria-label="Chế độ xem" aria-orientation="vertical"></div>

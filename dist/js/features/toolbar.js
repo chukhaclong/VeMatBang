@@ -40,7 +40,7 @@ import {
   refreshConstructionDockSelection,
 } from './constructionLibrary.js';
 import { onModelCatalogChange } from './settings.js';
-import { syncSizeInputForMode } from './wallBuilder.js';
+import { syncSizeInputForMode, toggleFreehandWall } from './wallBuilder.js';
 
 const TOOL_ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2-3 6z"/></svg>',
@@ -104,7 +104,7 @@ function getModeHint(mode) {
   }
   if (mode === 'wall') {
     if (state.freehandMode) {
-      return 'Vẽ Tay [Tab đổi chế độ]: kéo một nét theo hướng tường, thả ra để tự nhận thành đoạn tường thẳng.';
+      return 'Vẽ tay: kéo một nét theo hướng tường rồi thả để tạo đoạn tường thẳng.';
     }
     if (state.columnMode) {
       return 'Cột [Tab đổi chế độ]: rê chuột lên tường để xem trước cột vừa chỗ đó, click để đánh dấu cột.';
@@ -579,6 +579,7 @@ export function setMode(nextMode) {
     state.sizeFieldCleared = false;
     state.columnMode = false;
     state.freehandMode = false;
+    state.freeStroke = null;
     state.dimEditMode = false;
     state.dimEditWall = -1;
     state.start = undefined;
@@ -899,6 +900,10 @@ export function initToolbar() {
   };
   syncTouchTab();
   onTouchUI(syncTouchTab);
+  onTouchUI(() => {
+    if (state.mode === 'wall') syncSizeInputForMode(state.mode);
+  });
+  $('toggle-freehand').onclick = toggleFreehandWall;
   if (touchTab) {
     touchTab.onclick = () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));

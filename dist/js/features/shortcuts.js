@@ -70,7 +70,8 @@ function handleKeyDown(event) {
   // Gõ trong menu Lưu (ô tên bản vẽ) không kích hoạt phím tắt bản vẽ
   if (event.target.closest?.('#save-menu')) return;
   const plainTab = event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
-  if (event.key === 'Tab' && (!plainTab || event.target.matches?.('input, textarea, select, [contenteditable]') ||
+  const drawingSize = event.target === $('distance') && ['wall', 'stairs', 'column'].includes(state.mode);
+  if (event.key === 'Tab' && (!plainTab || (!drawingSize && event.target.matches?.('input, textarea, select, [contenteditable]')) ||
     ['settings-modal', 'new-plan-modal', 'dim-delete-modal', 'dim-edit-popover'].some((id) => $(id)?.hidden === false))) return;
 
   // Chế độ Sửa dim
@@ -124,6 +125,11 @@ function handleKeyDown(event) {
       toggleDimEdit();
       return;
     }
+  }
+  if (plainTab && state.viewMode === 'plan' && ['stairs', 'column'].includes(state.mode)) {
+    event.preventDefault();
+    setMode(state.mode === 'stairs' ? 'column' : 'stairs');
+    return;
   }
   if (
     event.key === 'Tab' &&

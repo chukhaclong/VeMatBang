@@ -22,7 +22,6 @@ import {
 import { commitChange } from '../core/history.js';
 import { getModelConfig, isCustomModelKey } from '../core/modelCatalog.js';
 import { setNotice, state } from '../core/state.js';
-import { isTouchUI } from '../core/touch.js';
 import { formatLength, formatNumber } from '../core/units.js';
 import { draw } from '../canvas/renderer.js';
 import { getConstructionItemMeta, isConstructionMode } from './constructionLibrary.js';
@@ -53,7 +52,6 @@ export function addWall(from, to, align = state.wallAlign) {
 export function toggleFreehandWall() {
   if (state.mode !== 'wall' || state.viewMode !== 'plan') return;
   state.freehandMode = !state.freehandMode;
-  state.columnMode = false;
   state.freeStroke = null;
   state.start = undefined;
   state.lockedDir = null;
@@ -61,7 +59,7 @@ export function toggleFreehandWall() {
   syncSizeInputForMode(state.mode);
   setNotice(state.freehandMode
     ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường.'
-    : 'Đã tắt vẽ tay. Chạm để đặt điểm đầu hoặc bấm Tab để đổi Ng / Tr / Cột.');
+    : 'Đã tắt vẽ tay. Chạm để đặt điểm đầu hoặc bấm Tab để đổi Ng / Tr.');
   draw();
 }
 
@@ -77,36 +75,10 @@ export function toggleWallAlign() {
     return;
   }
 
-  const touch = isTouchUI();
-  // Trên cảm ứng, Vẽ tay có nút riêng. Bấm Tab khi đang vẽ tay sẽ chuyển về Ng.
-  if (state.mode === 'wall') {
-    if (state.freehandMode) {
-      state.freehandMode = false;
-      state.freeStroke = null;
-      state.wallAlign = 'outer';
-    } else if (state.columnMode) {
-      state.columnMode = false;
-      state.freehandMode = !touch;
-      if (touch) state.wallAlign = 'outer';
-      state.start = undefined;
-      state.lockedDir = null;
-    } else if (state.wallAlign === 'outer') {
-      state.wallAlign = 'inner';
-    } else {
-      state.columnMode = true;
-      state.start = undefined;
-      state.lockedDir = null;
-    }
-  } else {
-    state.wallAlign = state.wallAlign === 'outer' ? 'inner' : 'outer';
-  }
-  const msg = state.freehandMode
-    ? 'Chế độ vẽ Tay: kéo một nét theo hướng tường, thả ra để tự nhận thành đoạn tường thẳng (Tab để về Ngoài).'
-    : state.columnMode
-    ? `Chế độ Cột: chọn vị trí trên tường để đánh dấu cột (Tab để sang ${touch ? 'Ngoài' : 'vẽ Tay'}).`
-    : state.wallAlign === 'outer'
+  state.wallAlign = state.wallAlign === 'outer' ? 'inner' : 'outer';
+  const msg = state.wallAlign === 'outer'
       ? 'Chế độ tường: Ngoài (Ng) — nhấn Tab để đổi sang Trong (Tr).'
-      : 'Chế độ tường: Trong (Tr) — nhấn Tab để đổi sang chế độ Cột.';
+      : 'Chế độ tường: Trong (Tr) — nhấn Tab để đổi sang Ngoài (Ng).';
   syncSizeInputForMode(state.mode);
   setNotice(msg);
   draw();
@@ -135,7 +107,7 @@ export function syncSizeInputForMode(mode) {
   const visible = !freehand && (isDrawingMode || isMoveActive);
   const freehandButton = $('toggle-freehand');
   if (freehandButton) {
-    freehandButton.hidden = !(isTouchUI() && mode === 'wall' && state.viewMode === 'plan');
+    freehandButton.hidden = !(mode === 'wall' && state.viewMode === 'plan');
     freehandButton.classList.toggle('active', freehand);
     freehandButton.setAttribute('aria-pressed', String(freehand));
   }
@@ -519,6 +491,14 @@ export function applySizeKey(key) {
   if (!field) return;
   emptyEnterCount = 0;
 
+  if (key === 'clear') {
+    field.value = '';
+    state.hasTypedSize = false;
+    state.sizeFieldCleared = true;
+    draw();
+    return;
+  }
+
   if (key === '⌫') {
     field.value = field.value.slice(0, -1);
     state.hasTypedSize = true;
@@ -558,13 +538,11 @@ export function applySizeKey(key) {
 /** Khởi tạo bàn phím số, ô kích thước, cụm nút hướng và nút xác nhận. */
 export function initWallBuilder() {
   const keypad = $('keys');
-  // Nút xóa ký tự nằm cùng hàng với ô nhập, không nằm trong lưới phím số
   for (const key of KEYPAD_KEYS) {
-    if (key === '⌫') continue;
-    createButton(keypad, key, () => applySizeKey(key));
+    const button = createButton(keypad, key === '×' ? 'D×R' : key, () => applySizeKey(key));
+    if (key === '×') button.title = 'Phân cách hai kích thước';
   }
-  const backspaceBtn = $('size-backspace');
-  if (backspaceBtn) backspaceBtn.onclick = () => applySizeKey('⌫');
+  $('size-clear').onclick = () => applySizeKey('clear');
 
   $('distance').addEventListener('input', () => {
     state.hasTypedSize = true;

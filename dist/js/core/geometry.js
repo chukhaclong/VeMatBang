@@ -109,7 +109,10 @@ export function getMiteredWalls(items, defaultThickness = WALL_THICKNESS) {
 
       const { wall: w2, isEnd: isEnd2 } = matches[0];
       const [idx1A, idx1B] = getEndIndices(isEnd1);
-      const [idx2A, idx2B] = getEndIndices(isEnd2);
+      const otherIndices = getEndIndices(isEnd2);
+      const bothSameEnd = isEnd1 === isEnd2;
+      const reversedBody = (w1.item.align === 'outer') !== (w2.item.align === 'outer');
+      const [idx2A, idx2B] = bothSameEnd !== reversedBody ? [...otherIndices].reverse() : otherIndices;
       const maxMiter = Math.max(w1.thickness, w2.thickness) * 4;
 
       const c1A = w1.corners[idx1A];
@@ -132,6 +135,69 @@ export function getMiteredWalls(items, defaultThickness = WALL_THICKNESS) {
   }
 
   return walls;
+}
+
+/** Các cạnh ngoài của hợp các thân tường, kể cả tại giao T và phần chồng nhau. */
+export function getWallPlanOutline(walls) {
+  const eps = 1e-6;
+  const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+  const edges = (poly) => poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+  const bodies = walls.map(({ corners, index }) => ({
+    index,
+    edges: edges(corners),
+    minX: Math.min(...corners.map(([x]) => x)),
+    maxX: Math.max(...corners.map(([x]) => x)),
+    minY: Math.min(...corners.map(([, y]) => y)),
+    maxY: Math.max(...corners.map(([, y]) => y)),
+  }));
+  const outline = new Map();
+  for (const body of bodies) {
+    for (const [[ax, ay], [bx, by]] of body.edges) {
+      const dx = bx - ax, dy = by - ay;
+      const len = Math.hypot(dx, dy);
+      if (len <= eps) continue;
+      const near = bodies.filter((other) => other !== body &&
+        other.minX <= Math.max(ax, bx) + eps && other.maxX >= Math.min(ax, bx) - eps &&
+        other.minY <= Math.max(ay, by) + eps && other.maxY >= Math.min(ay, by) - eps);
+      const cuts = [0, 1];
+      const addCut = (t) => { if (t > eps && t < 1 - eps) cuts.push(t); };
+      for (const other of near) {
+        for (const [[cx, cy], [ex, ey]] of other.edges) {
+          const sx = ex - cx, sy = ey - cy;
+          const qx = cx - ax, qy = cy - ay;
+          const den = cross(dx, dy, sx, sy);
+          if (Math.abs(den) > eps * len) {
+            const alongOther = cross(qx, qy, dx, dy) / den;
+            if (alongOther >= -eps && alongOther <= 1 + eps) addCut(cross(qx, qy, sx, sy) / den);
+          } else if (Math.abs(cross(qx, qy, dx, dy)) <= eps * len) {
+            addCut((qx * dx + qy * dy) / (len * len));
+            addCut(((ex - ax) * dx + (ey - ay) * dy) / (len * len));
+          }
+        }
+      }
+      cuts.sort((a, b) => a - b);
+      const covered = (x, y) => [body, ...near].some((other) => {
+        let inside = false;
+        for (const [[cx, cy], [ex, ey]] of other.edges) {
+          if ((cy > y) !== (ey > y) && x < cx + (ex - cx) * (y - cy) / (ey - cy)) inside = !inside;
+        }
+        return inside;
+      });
+      const nx = -dy / len * eps, ny = dx / len * eps;
+      for (let i = 1; i < cuts.length; i++) {
+        const a = cuts[i - 1], b = cuts[i];
+        if ((b - a) * len <= eps) continue;
+        const mid = (a + b) / 2;
+        const x = ax + dx * mid, y = ay + dy * mid;
+        if (covered(x + nx, y + ny) === covered(x - nx, y - ny)) continue;
+        const start = [ax + dx * a, ay + dy * a], end = [ax + dx * b, ay + dy * b];
+        const key = [start, end].map((p) => p.map((v) => Math.round(v / eps)).join(',')).sort().join('|');
+        if (!outline.has(key)) outline.set(key, { start, end, indices: new Set() });
+        outline.get(key).indices.add(body.index);
+      }
+    }
+  }
+  return [...outline.values()];
 }
 
 /**

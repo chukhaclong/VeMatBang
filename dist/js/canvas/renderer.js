@@ -16,6 +16,7 @@ import {
   getElevationRoomSpan,
   getItemSize,
   getMiteredWalls,
+  getWallPlanOutline,
   getOutwardWallSign,
   getPlanBounds,
   getPreviewSize,
@@ -82,29 +83,33 @@ function drawHatchLines(ctx, corners, cross) {
   const span = maxY - minY;
   const step = 0.06;
 
-  for (let x = minX - span; x <= maxX + span; x += step) {
+  for (let x = Math.floor((minX - span - minY) / step) * step + minY; x <= maxX; x += step) {
     drawLine(ctx, x, minY, x + span, maxY);
-    if (cross) {
-      drawLine(ctx, x + span, minY, x, maxY);
+  }
+  if (cross) {
+    for (let x = Math.floor((minX + minY) / step) * step - minY; x <= maxX + span; x += step) {
+      drawLine(ctx, x, minY, x - span, maxY);
     }
   }
 }
 
-function fillWallBody(ctx, corners, scale, active) {
+function fillWallBody(ctx, corners, scale, active, bodies = [corners]) {
   const color = active ? COLORS.strokeActive : COLORS.strokeDefault;
   const hatch = state.settings.wallHatch;
 
-  if (hatch === 'solid') {
-    ctx.save();
-    ctx.fillStyle = color;
-    fillPolygon(ctx, corners);
-    ctx.restore();
-    return;
-  }
-
   ctx.save();
-  tracePolygon(ctx, corners);
-  ctx.fillStyle = active ? '#e4f5ee' : '#f3f7f5';
+  ctx.beginPath();
+  for (const body of bodies) {
+    const area = body.reduce((sum, [x, y], i) => {
+      const [nx, ny] = body[(i + 1) % body.length];
+      return sum + x * ny - y * nx;
+    }, 0);
+    const path = area >= 0 ? body : [...body].reverse();
+    ctx.moveTo(...path[0]);
+    for (let i = 1; i < path.length; i++) ctx.lineTo(...path[i]);
+    ctx.closePath();
+  }
+  ctx.fillStyle = hatch === 'solid' ? color : active ? '#e4f5ee' : '#f3f7f5';
   ctx.fill();
 
   if (hatch === 'diagonal' || hatch === 'cross') {
@@ -118,18 +123,18 @@ function fillWallBody(ctx, corners, scale, active) {
   ctx.restore();
 }
 
-function strokeWallPerimeter(ctx, wall, scale, active) {
-  if (state.settings.wallHatch === 'solid' && !active) return;
-
-  const [c0, c1, c2, c3] = wall.corners;
+function strokeWallOutline(ctx, walls, scale, selectedIndex) {
+  const solid = state.settings.wallHatch === 'solid';
+  if (solid && selectedIndex < 0) return;
   ctx.save();
-  ctx.strokeStyle = active ? COLORS.strokeActive : COLORS.strokeDefault;
   ctx.lineWidth = 1.4 / scale;
   ctx.lineCap = 'round';
-  drawLine(ctx, c0[0], c0[1], c1[0], c1[1]);
-  drawLine(ctx, c3[0], c3[1], c2[0], c2[1]);
-  if (wall.drawStartCap) drawLine(ctx, c3[0], c3[1], c0[0], c0[1]);
-  if (wall.drawEndCap) drawLine(ctx, c1[0], c1[1], c2[0], c2[1]);
+  for (const { start, end, indices } of getWallPlanOutline(walls)) {
+    const active = indices.has(selectedIndex);
+    if (solid && !active) continue;
+    ctx.strokeStyle = active ? COLORS.strokeActive : COLORS.strokeDefault;
+    drawLine(ctx, ...start, ...end);
+  }
   ctx.restore();
 }
 
@@ -838,12 +843,11 @@ export function renderPlanItems(ctx, items, scale, selectedIndex = -1) {
 
   // Lớp 1 & 2: Tường (ẩn nếu Layer Tường bị tắt)
   if (isLayerVisible('Tường')) {
-    for (const wall of miteredWalls) {
-      fillWallBody(ctx, wall.corners, scale, wall.index === selectedIndex);
-    }
-    for (const wall of miteredWalls) {
-      strokeWallPerimeter(ctx, wall, scale, wall.index === selectedIndex);
-    }
+    const bodies = miteredWalls.map((wall) => wall.corners);
+    if (bodies.length) fillWallBody(ctx, bodies.flat(), scale, false, bodies);
+    const selected = miteredWalls.find((wall) => wall.index === selectedIndex);
+    if (selected) fillWallBody(ctx, selected.corners, scale, true);
+    strokeWallOutline(ctx, miteredWalls, scale, selectedIndex);
     renderWallBlocksPlan(ctx, items, scale, selectedIndex);
   }
 
@@ -1144,7 +1148,7 @@ function drawPreview(ctx, scale) {
   const isCustom = isCustomModelKey(mode);
   const isSymbol = Boolean(SYMBOLS[mode]) || Boolean(conMeta) || isCustom;
 
-  if (mode === 'wall' || isSymbol) {
+  if (mode === 'wall' || mode === 'column' || isSymbol) {
     drawObjectSnapMarker(ctx, snappedVertex, scale);
   } else {
     return;
@@ -1249,7 +1253,7 @@ function drawPreview(ctx, scale) {
     return;
   }
 
-  if (mode === 'wall' && state.columnMode) {
+  if (mode === 'column') {
     // Xem trước cột vừa với tường dưới chuột
     const p = state.hoverRaw || hover;
     if (p) {

@@ -20,7 +20,9 @@
       </div>
     </div>
     <div class="actions">
-      <button id="toggle-freehand" class="freehand-toggle" type="button" aria-pressed="false" hidden>Vẽ tay</button>
+      <button id="toggle-freehand" class="freehand-toggle hdr-icon-only" type="button" aria-label="Vẽ tay" title="Vẽ tay" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4M11 21h10"/></svg>
+      </button>
       <div id="history-tools" class="tool-group header-tools" role="toolbar" aria-label="Xóa / Hoàn tác / Làm lại"></div>
       <button id="new" class="hdr-btn hdr-icon-only" type="button" aria-label="Bản vẽ mới" title="Bản vẽ mới">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/></svg>
@@ -118,7 +120,7 @@
               <div class="size-input-row">
                 <input id="distance" type="text" inputmode="decimal" value="3" placeholder="VD: 3">
                 <span id="size-unit" class="size-unit" aria-hidden="true">m</span>
-                <button id="size-backspace" type="button" aria-label="Xóa ký tự cuối" title="Xóa ký tự cuối">⌫</button>
+                <button id="size-clear" type="button" aria-label="Xóa toàn bộ giá trị" title="Xóa toàn bộ giá trị">X</button>
               </div>
               <div class="keys" id="keys"></div>
               <button id="confirm-draw" class="primary confirm-draw" type="button"><span class="confirm-long">Xác nhận (Enter)</span><span class="confirm-short">Enter</span></button>
@@ -138,7 +140,7 @@
         <!-- Cột trái: 3D/2D + Mặt bằng/Tường ở góc trên; Chọn / Di chuyển / Xoay (2D) hoặc điều hướng 3D ở giữa;
              bảng khóa hướng (khi vẽ / di chuyển) ở góc dưới, đẩy cụm nút lên trên -->
         <!-- Nút Tab cho cảm ứng (điện thoại / máy tính bảng): cạnh trong nút 3D/2D -->
-        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi kiểu vẽ tường, đảo dim, xoay model hoặc đổi hướng mở cửa">Tab</button>
+        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi Ng/Tr, đổi Cầu thang/Cột, đảo dim hoặc xoay model">Tab</button>
 
         <div class="left-rail">
           <div id="view-tools" class="side-tools" role="toolbar" aria-label="Chế độ xem" aria-orientation="vertical"></div>

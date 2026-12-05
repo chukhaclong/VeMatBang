@@ -127,7 +127,7 @@ export const SAMPLE_PLAN = [
   { type: 'stairs', x: 0.6, y: 3, angle: 0 },
 ];
 
-export const KEYPAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '×', '⌫'];
+export const KEYPAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '×'];
 
 export const DIRECTION_KEYS = {
   ArrowUp: [0, -1],

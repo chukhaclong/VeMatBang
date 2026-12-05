@@ -585,7 +585,7 @@ function onPointerDown(event) {
     return;
   }
 
-  if (state.mode === 'wall' && state.columnMode && state.viewMode === 'plan') {
+  if (state.mode === 'column' && state.viewMode === 'plan') {
     placeColumnAt(screenToWorld(event.clientX, event.clientY, false));
     draw();
     return;

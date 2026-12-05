@@ -2043,7 +2043,7 @@ button:active:not(:disabled) {
   pointer-events: none;
 }
 
-.sheet:is(.is-narrow, .is-short) #size-backspace {
+.sheet:is(.is-narrow, .is-short) #size-clear {
   grid-area: bs;
   width: auto;
   height: auto;
@@ -2063,6 +2063,7 @@ button:active:not(:disabled) {
 /* Phím thứ 12 là "×" (Dài × Rộng): lên hàng ô nhập, cạnh nút xóa */
 .sheet:is(.is-narrow, .is-short) #draw-keypad-panel .keys button:nth-child(12) {
   grid-area: mul;
+  font-size: 12px;
 }
 
 .sheet:is(.is-narrow, .is-short) #confirm-draw {

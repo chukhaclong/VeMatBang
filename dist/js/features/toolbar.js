@@ -107,12 +107,11 @@ function getModeHint(mode) {
     if (state.freehandMode) {
       return 'Vẽ tay: kéo một nét theo hướng tường rồi thả để tạo đoạn tường thẳng.';
     }
-    if (state.columnMode) {
-      return 'Cột [Tab đổi chế độ]: rê chuột lên tường để xem trước cột vừa chỗ đó, click để đánh dấu cột.';
-    }
     const tag = state.wallAlign === 'inner' ? 'Trong (Tr)' : 'Ngoài (Ng)';
-    return `Tường [${tag} · Tab đổi Ng / Tr / Cột]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
+    return `Tường [${tag} · Tab đổi Ng / Tr]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
   }
+  if (mode === 'column') return 'Chạm vào tường để đánh dấu cột. Tab để vẽ cầu thang.';
+  if (mode === 'stairs' && state.viewMode === 'plan') return 'Vẽ cầu thang. Tab để chuyển sang đánh dấu cột.';
   if (mode === 'select') return 'Chọn một đối tượng để thao tác hoặc xóa.';
   if (mode === 'pan') return 'Kéo để dời khung nhìn.';
   if (mode === 'move') {
@@ -140,7 +139,7 @@ function getVisibleModelsForDock(dockType) {
 
 function syncDockPanels(mode, pickedFromDock) {
   const cfg =
-    ['select', 'move', 'pan', 'rotate', 'wall'].includes(mode)
+    ['select', 'move', 'pan', 'rotate', 'wall', 'column'].includes(mode)
       ? null
       : getModelConfig(mode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
@@ -240,7 +239,10 @@ export function syncWallViewBar() {
   if (wallDrawBtn) wallDrawBtn.hidden = state.viewMode === 'wall';
   const stairsBtn = $('mode-stairs');
   if (stairsBtn) {
-    stairsBtn.hidden = !isModelVisibleInView('stairs', state.viewMode, 'stairs');
+    stairsBtn.hidden = state.viewMode !== 'plan' && !isModelVisibleInView('stairs', state.viewMode, 'stairs');
+    const label = state.mode === 'column' ? 'Cột · Tab để vẽ cầu thang' : 'Cầu thang · Tab để đánh dấu cột';
+    stairsBtn.title = label;
+    stairsBtn.setAttribute('aria-label', label);
   }
 }
 
@@ -585,7 +587,6 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   state.dimInputMode = false;
   if (state.mode !== nextMode) {
     state.sizeFieldCleared = false;
-    state.columnMode = false;
     state.freehandMode = false;
     state.freeStroke = null;
     state.dimEditMode = false;
@@ -600,7 +601,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   state.hover = undefined;
 
   const cfg =
-    ['select', 'move', 'pan', 'rotate', 'wall'].includes(nextMode)
+    ['select', 'move', 'pan', 'rotate', 'wall', 'column'].includes(nextMode)
       ? null
       : getModelConfig(nextMode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
@@ -614,8 +615,9 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   for (const key of ['select', 'move', 'pan', 'wall', 'stairs']) {
     const btn = $(`mode-${key}`);
     if (!btn) continue;
-    btn.classList.toggle('active', key === nextMode);
-    btn.setAttribute('aria-pressed', String(key === nextMode));
+    const active = key === nextMode || (key === 'stairs' && nextMode === 'column');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
   }
 
   const doorBtn = $('menu-door-btn');
@@ -665,7 +667,7 @@ function syncTouchTab() {
   const touch = isTouchUI();
   const selected = state.items[state.selected];
   const canUseTab = state.dimEditMode ||
-    (state.mode === 'wall' && state.viewMode === 'plan') ||
+    (['wall', 'stairs', 'column'].includes(state.mode) && state.viewMode === 'plan') ||
     (state.mode === 'select' && selected?.type === 'wall' && state.viewMode === 'plan') ||
     (['select', 'move'].includes(state.mode) && canRotateSelection());
   $('touch-tab').hidden = !touch || !canUseTab;
@@ -892,10 +894,8 @@ export function initToolbar() {
 
   // Dòng dưới cùng bên trái: Xóa / Hoàn tác / Làm lại
   const historyGroup = $('history-tools');
-  createIconButton(historyGroup, TOOL_ICONS.delete, 'Xóa', removeSelected, 'delete');
-  createIconButton(historyGroup, TOOL_ICONS.undo, 'Hoàn tác', undo, 'undo');
-  createIconButton(historyGroup, TOOL_ICONS.redo, 'Làm lại', redo, 'redo');
   createIconButton(historyGroup, TOOL_ICONS.dims, 'Bật / tắt dim (2D & 3D)', toggleDims, 'toggle-dims');
+  createIconButton(historyGroup, TOOL_ICONS.dimEdit, 'Sửa kích thước dim', toggleDimInput, 'dim-input');
   createIconButton(
     historyGroup,
     TOOL_ICONS.dimFlip,
@@ -903,7 +903,9 @@ export function initToolbar() {
     toggleDimEdit,
     'dim-edit'
   );
-  createIconButton(historyGroup, TOOL_ICONS.dimEdit, 'Nhập kích thước dim', toggleDimInput, 'dim-input');
+  createIconButton(historyGroup, TOOL_ICONS.undo, 'Hoàn tác', undo, 'undo');
+  createIconButton(historyGroup, TOOL_ICONS.redo, 'Làm lại', redo, 'redo');
+  createIconButton(historyGroup, TOOL_ICONS.delete, 'Xóa', removeSelected, 'delete');
 
   // Cột phải: nút model (Tường, Cửa, Cầu thang, Nội thất, Xây dựng) xếp dọc
   const drawGroup = $('model-tools');

@@ -22,8 +22,7 @@ export const state = {
   snappedVertex: null,
   wallAlign: 'outer',
   // Chế độ "Cột" khi vẽ tường (Tab xoay vòng Ng → Tr → Cột): click lên tường để đánh dấu cột
-  columnMode: false,
-  // Chế độ vẽ tay khi vẽ tường (Tab: Ng → Tr → Cột → Tay): kéo nét tự do, thả ra thành đoạn tường thẳng
+  // Chế độ vẽ tay: kéo nét tự do, thả ra thành đoạn tường thẳng
   freehandMode: false,
   wallMoveMode: 'keep_length',
   viewMode: 'plan', // 'plan' (Mặt bằng) | 'wall' (Mặt đứng tường) | '3d' (Xem 3D từ trên)

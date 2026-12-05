@@ -13,6 +13,7 @@ import {
   findColumnAt,
   getDoorWallBand,
   getElevationItemBox,
+  getElevationRoomSpan,
   getItemSize,
   getMiteredWalls,
   getOutwardWallSign,
@@ -1477,14 +1478,13 @@ function drawElevationItemFourWayDims(ctx, item, itemIndex, scene, maxWallH, sca
 
   // Chỉ tính dim 4 hướng trong phạm vi mảng tường chứa đối tượng
   // Tường bị che một phần có nhiều mảng: lấy mảng chứa tâm đối tượng
-  const inPiece = (entry) => midX >= entry.minU - 0.02 && midX <= entry.maxU + 0.02;
+  const inPiece = (entry) => !entry.isSideSection && midX >= entry.minU - 0.02 && midX <= entry.maxU + 0.02;
   const hostWall =
     (item.wallIndex != null &&
       (scene.walls.find((entry) => entry.index === item.wallIndex && inPiece(entry)) ||
         scene.walls.find((entry) => entry.index === item.wallIndex))) ||
     scene.walls.find(inPiece);
-  const wallMinU = hostWall ? hostWall.minU : scene.minU;
-  const wallMaxU = hostWall ? hostWall.maxU : scene.maxU;
+  const { minU: wallMinU, maxU: wallMaxU } = getElevationRoomSpan(scene, hostWall, midX);
   const wallH = hostWall ? hostWall.h : maxWallH;
   const wallTopY = maxWallH - wallH;
 
@@ -1560,7 +1560,7 @@ function drawWallElevation(ctx, wallView, items, scale, selectedIndex) {
     const width = w.maxU - w.minU;
     const topY = maxWallH - w.h;
     ctx.save();
-    ctx.fillStyle = w.isPrimary ? '#f4f8f6' : '#f8fbfa';
+    ctx.fillStyle = w.isSideSection ? '#e5eeea' : w.isPrimary ? '#f4f8f6' : '#f8fbfa';
     ctx.fillRect(w.minU, topY, width, w.h);
     ctx.strokeStyle = w.isPrimary ? COLORS.strokeActive : COLORS.strokeDefault;
     ctx.lineWidth = (w.isPrimary ? 2 : 1.3) / scale;

@@ -54,6 +54,7 @@ import { setCoords, setNotice, state, sync } from '../core/state.js';
 import { formatLength, formatNumber, unitToMeters } from '../core/units.js';
 import { getConstructionItemMeta, isConstructionMode } from '../features/constructionLibrary.js';
 import { resetView3d, syncWallViewBar } from '../features/toolbar.js';
+import { isTouchUI } from '../core/touch.js';
 import { handleBlockPointerDown, handleBlockPointerMove, isBlockTool } from '../features/wallBlock.js';
 import { addWall, syncDirectionButtons } from '../features/wallBuilder.js';
 import { draw } from './renderer.js';
@@ -402,6 +403,7 @@ let lastPinchDist = 0;
 
 function onPointerDown(event) {
   const canvas = $('plan');
+  const canEditDim = state.dimInputMode || !isTouchUI();
   activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
   if (state.dimEditMode && state.viewMode === 'plan' && event.button === 0 && activePointers.size === 1) {
@@ -432,7 +434,7 @@ function onPointerDown(event) {
       // Công cụ khối lồi / lõm: click chọn điểm đầu / điểm cuối trên mặt tường (không xoay khung nhìn).
       // Trên cảm ứng dùng bút ảo để chọn điểm, ngón tay trên khung vẽ vẫn xoay / dời khung nhìn.
       hideDimEditPopover();
-      const dimHitBlock = findDimHit3D(sx, sy);
+      const dimHitBlock = canEditDim ? findDimHit3D(sx, sy) : null;
       if (dimHitBlock) {
         openDimEditPopover(dimHitBlock, event.clientX, event.clientY);
         event.preventDefault();
@@ -445,7 +447,7 @@ function onPointerDown(event) {
     if (event.button === 0) {
       hideDimEditPopover();
       // Click vào số dim của model gắn tường đang chọn: mở ô nhập giá trị
-      const dimHit = findDimHit3D(sx, sy);
+      const dimHit = canEditDim ? findDimHit3D(sx, sy) : null;
       if (dimHit) {
         openDimEditPopover(dimHit, event.clientX, event.clientY);
         event.preventDefault();
@@ -548,14 +550,14 @@ function onPointerDown(event) {
   }
 
   hideDimEditPopover();
-  const dimHit = findElevationDimHitbox(event.clientX, event.clientY);
+  const dimHit = canEditDim ? findElevationDimHitbox(event.clientX, event.clientY) : null;
   if (dimHit) {
     openDimEditPopover(dimHit, event.clientX, event.clientY);
     return;
   }
 
-  if (state.mode === 'move') {
-    if (state.viewMode === 'plan' && event.button === 0) {
+  if (state.mode === 'move' || state.dimInputMode) {
+    if (canEditDim && state.viewMode === 'plan' && event.button === 0) {
       const dimHit = findPlanWallLengthDim(event);
       if (dimHit) {
         openDimEditPopover(dimHit, event.clientX, event.clientY);
@@ -563,8 +565,10 @@ function onPointerDown(event) {
         return;
       }
     }
-    handleMoveStart(event);
-    return;
+    if (state.mode === 'move') {
+      handleMoveStart(event);
+      return;
+    }
   }
 
   if (state.mode === 'rotate') {
@@ -1584,7 +1588,7 @@ export function initCanvasInteraction() {
       const btn = event.target?.closest?.('.minimap-dir');
       const dir = btn?.dataset?.dir;
       if (!dir) {
-        // Bấm vào bản đồ (ngoài các chữ hướng): về màn hình đầu của chế độ Tường để chọn vị trí đứng / chọn tường
+        if (!event.target?.closest?.('#minimap-reset')) return;
         hideDimEditPopover();
         state.activeWallIndex = -1;
         state.activeWallView = null;

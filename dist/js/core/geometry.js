@@ -2459,13 +2459,29 @@ export function projectElevationScene(items, wallView, wallHeight, defaultThickn
     rawWalls
   );
   const depthOrigin = standingPoint || origin;
+  const viewDepth = (viewAnchor[0] - depthOrigin[0]) * v[0] + (viewAnchor[1] - depthOrigin[1]) * v[1];
+  const referenceFace = p0 && p1 ? [p0, p1] : mitered.find((wall) => wall.index === wallIndex)?.corners;
+  const projectU = ([x, y]) => (x - origin[0]) * u[0] + (y - origin[1]) * u[1];
+  const referenceU = referenceFace?.map(projectU) ?? [];
 
   const walls = [];
 
   for (const w of mitered) {
     const isSideSection = Math.abs(w.u[0] * u[0] + w.u[1] * u[1]) < 0.5;
-    // Chỉ hiện tường lộ diện, không hiện các tường mặt cắt vuông góc
-    if (isSideSection) continue;
+    if (isSideSection) {
+      const depths = w.corners.map(([x, y]) => (x - depthOrigin[0]) * v[0] + (y - depthOrigin[1]) * v[1]);
+      const depth = Math.min(...depths);
+      const backDepth = Math.max(...depths);
+      const span = w.corners.map(projectU);
+      const minU = Math.max(Math.min(...span), Math.min(...referenceU));
+      const maxU = Math.min(Math.max(...span), Math.max(...referenceU));
+      if (backDepth <= 0.02 || depth >= viewDepth - 0.01 || maxU - minU < 0.02) continue;
+      walls.push({
+        index: w.index, minU, maxU, depth: Math.max(0, depth), backDepth,
+        h: w.item.height ?? wallHeight, isPrimary: false, isSideSection: true,
+      });
+      continue;
+    }
 
     // Chọn mặt tường gần hướng nhìn nhất (mặt lộ diện) giữa Face A (c0..c1) và Face B (c3..c2)
     const [c0, c1, c2, c3] = w.corners;
@@ -2542,7 +2558,7 @@ export function projectElevationScene(items, wallView, wallHeight, defaultThickn
     if (w.h > maxWallH) maxWallH = w.h;
   }
 
-  const visibleWallIndices = new Set(walls.map((w) => w.index));
+  const visibleWallIndices = new Set(walls.filter((w) => !w.isSideSection).map((w) => w.index));
   const openings = [];
 
   items.forEach((item, itemIndex) => {
@@ -2666,7 +2682,7 @@ export function projectElevationScene(items, wallView, wallHeight, defaultThickn
  * Tường chủ là tường đang xem mà không có mảng nào (trường hợp đặc biệt) thì vẫn hiện.
  */
 export function isElevationWallItemVisible(item, scene, primaryWallIndex) {
-  const pieces = scene.walls.filter((w) => w.index === item.wallIndex);
+  const pieces = scene.walls.filter((w) => !w.isSideSection && w.index === item.wallIndex);
   if (!pieces.length) return item.wallIndex === primaryWallIndex;
   const box = getElevationItemBox(item);
   const mid = box.x + box.w / 2;
@@ -2709,21 +2725,33 @@ export function findElevationSelectedIndex(
   return -1;
 }
 
-/**
- * Giới hạn tọa độ đặt/kéo model trong phạm vi mảng tường trên mặt đứng.
- */
+/** Giới hạn mảng tường theo các vách chia phòng tiếp giáp. */
+export function getElevationRoomSpan(scene, hostWall, midU) {
+  let minU = hostWall?.minU ?? scene.minU;
+  let maxU = hostWall?.maxU ?? scene.maxU;
+  if (hostWall) {
+    for (const section of scene.walls) {
+      if (!section.isSideSection || section.depth >= hostWall.depth || section.backDepth < hostWall.depth - 0.06) continue;
+      if (section.maxU <= midU) minU = Math.max(minU, section.maxU);
+      if (section.minU >= midU) maxU = Math.min(maxU, section.minU);
+    }
+  }
+  return { minU, maxU };
+}
+
+/** Giới hạn tọa độ đặt/kéo model trong phạm vi mảng tường trên mặt đứng. */
 export function clampElevationPlacement(u, y, w, h, mode, scene, defaultWallH) {
   const maxWallH = scene.maxWallH || defaultWallH;
-  let hostWall = scene.walls.find((entry) => u + w / 2 >= entry.minU && u + w / 2 <= entry.maxU);
-  if (!hostWall && scene.walls.length) {
-    hostWall = scene.walls.reduce((best, entry) => {
+  const hosts = scene.walls.filter((entry) => !entry.isSideSection);
+  let hostWall = hosts.find((entry) => u + w / 2 >= entry.minU && u + w / 2 <= entry.maxU);
+  if (!hostWall && hosts.length) {
+    hostWall = hosts.reduce((best, entry) => {
       const dist = u < entry.minU ? entry.minU - u : u > entry.maxU ? u - entry.maxU : 0;
       const bestDist = u < best.minU ? best.minU - u : u > best.maxU ? u - best.maxU : 0;
       return dist < bestDist ? entry : best;
-    }, scene.walls[0]);
+    }, hosts[0]);
   }
-  const minU = hostWall ? hostWall.minU : scene.minU;
-  const maxU = hostWall ? hostWall.maxU : scene.maxU;
+  const { minU, maxU } = getElevationRoomSpan(scene, hostWall, u + w / 2);
   const wallH = hostWall ? hostWall.h : defaultWallH;
   const wallTopY = maxWallH - wallH;
 

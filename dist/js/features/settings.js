@@ -26,6 +26,10 @@ const controlProfiles = ['desktop', 'portrait', 'landscape'];
 const controlSizes = ['tool', 'direction', 'keypad'];
 
 function syncControlSizes() {
+  const mapSize = Math.max(112, Math.min(224, Number(state.settings.minimapSize) || 164));
+  $('minimap-size').value = mapSize;
+  $('minimap-size-value').textContent = `${mapSize} px`;
+  $('sheet').style.setProperty('--minimap-size', `${mapSize}px`);
   const baseSize = state.settings.toolBaseSize;
   $('tool-base-size').value = baseSize;
   document.body.style.setProperty('--tool-base-size', `${baseSize}px`);
@@ -47,6 +51,12 @@ function syncControlSizes() {
 }
 
 function initControlSizes() {
+  const minimap = $('minimap-size');
+  minimap.addEventListener('input', () => {
+    state.settings = { ...state.settings, minimapSize: Number(minimap.value) };
+    syncControlSizes();
+  });
+  minimap.addEventListener('change', () => saveSettings(state.settings));
   const baseSize = $('tool-base-size');
   baseSize.addEventListener('change', () => {
     const size = Number(baseSize.value);

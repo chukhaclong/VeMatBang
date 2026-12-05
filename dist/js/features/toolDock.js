@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'mat-bang-tool-docks-v1';
+const STORAGE_KEY = 'mat-bang-tool-docks-v2';
 const HOLD_MS = 450;
 const DRAG_THRESHOLD = 8;
 const INSET = 4;
@@ -26,6 +26,12 @@ export function initToolDock() {
   let drag;
   let suppressClick;
 
+  function profile() {
+    if (sheet.classList.contains('is-narrow')) return 'portrait';
+    if (sheet.classList.contains('is-short')) return 'landscape';
+    return 'desktop';
+  }
+
   function isFixed(group) {
     return sheet.classList.contains('is-short') && ['model-tools', 'block-tools'].includes(group.id);
   }
@@ -40,7 +46,7 @@ export function initToolDock() {
   }
 
   function applyPlacement(group) {
-    const entry = placements[group.id];
+    const entry = placements[profile()]?.[group.id];
     if (isFixed(group) || !entry || !EDGES.includes(entry.edge) || !Number.isFinite(entry.along)) {
       group.classList.remove('user-docked');
       delete group.dataset.dockEdge;
@@ -92,13 +98,13 @@ export function initToolDock() {
 
   function finish(event) {
     if (drag?.id !== event.pointerId) return;
-    const { timer, group, active } = drag;
+    const { timer, group, active, screenProfile } = drag;
     clearTimeout(timer);
     drag = null;
     if (!active) return;
     group.classList.remove('dock-dragging');
     suppressClick = group;
-    if (event.type === 'pointerup') {
+    if (event.type === 'pointerup' && screenProfile === profile()) {
       const bounds = sheet.getBoundingClientRect();
       const x = clamp(event.clientX - bounds.left, bounds.width);
       const y = clamp(event.clientY - bounds.top, bounds.height);
@@ -110,7 +116,8 @@ export function initToolDock() {
       const span = vertical ? sheet.clientHeight : sheet.clientWidth;
       const center = vertical ? y : x;
       const available = Math.max(0, span - size - INSET * 2);
-      placements[group.id] = { edge, along: available ? clamp((center - size / 2 - INSET) / available, 1) : 0 };
+      placements[screenProfile] ??= {};
+      placements[screenProfile][group.id] = { edge, along: available ? clamp((center - size / 2 - INSET) / available, 1) : 0 };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(placements));
       } catch {
@@ -125,7 +132,7 @@ export function initToolDock() {
     group.addEventListener('pointerdown', (event) => {
       suppressClick = null;
       if (isFixed(group) || drag || !event.isPrimary || event.button !== 0 || event.target.closest('input, select, textarea')) return;
-      drag = { group, id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(beginDrag, HOLD_MS) };
+      drag = { group, screenProfile: profile(), id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(beginDrag, HOLD_MS) };
     });
     for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
       group.addEventListener(type, (event) => event.preventDefault());
@@ -168,5 +175,12 @@ export function initToolDock() {
     observer.observe(group);
     visibility.observe(group, { attributeFilter: ['hidden'] });
   }
+  let lastProfile = profile();
+  new MutationObserver(() => {
+    const current = profile();
+    if (current === lastProfile) return;
+    lastProfile = current;
+    layout();
+  }).observe(sheet, { attributeFilter: ['class'] });
   layout();
 }

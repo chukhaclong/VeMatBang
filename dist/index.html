@@ -92,10 +92,11 @@
             <!-- Bản đồ mini góc trên bên phải thể hiện hướng A, B, C, D tương tác chuyển hướng -->
             <div id="elevation-minimap" class="elevation-minimap" hidden aria-label="Bản đồ hướng A B C D">
               <canvas id="elevation-minimap-canvas" width="112" height="112"></canvas>
-              <button type="button" class="minimap-dir minimap-dir-a" data-dir="A" title="Chuyển nhanh hướng A">A</button>
-              <button type="button" class="minimap-dir minimap-dir-b" data-dir="B" title="Chuyển nhanh hướng B">B</button>
-              <button type="button" class="minimap-dir minimap-dir-c" data-dir="C" title="Chuyển nhanh hướng C">C</button>
-              <button type="button" class="minimap-dir minimap-dir-d" data-dir="D" title="Chuyển nhanh hướng D">D</button>
+              <button type="button" class="minimap-dir minimap-dir-a" data-dir="A" title="Chuyển nhanh hướng A"><span>A</span></button>
+              <button type="button" class="minimap-dir minimap-dir-b" data-dir="B" title="Chuyển nhanh hướng B"><span>B</span></button>
+              <button type="button" class="minimap-dir minimap-dir-c" data-dir="C" title="Chuyển nhanh hướng C"><span>C</span></button>
+              <button type="button" class="minimap-dir minimap-dir-d" data-dir="D" title="Chuyển nhanh hướng D"><span>D</span></button>
+              <button id="minimap-reset" type="button" aria-label="Chọn lại vị trí và mặt tường" title="Chọn lại vị trí và mặt tường"></button>
             </div>
 
             <!-- Nút model (Tường / Cửa / Cầu thang / Nội thất / Xây dựng): xếp dọc, căn cạnh phải -->
@@ -232,6 +233,10 @@
         <div class="setting-row">
           <label for="keypad-size">Bảng số <output id="keypad-size-value" for="keypad-size">100%</output></label>
           <input id="keypad-size" type="range" min="75" max="125" step="5" value="100">
+        </div>
+        <div class="setting-row">
+          <label for="minimap-size">Kích thước bản đồ mini <output id="minimap-size-value" for="minimap-size">164 px</output></label>
+          <input id="minimap-size" type="range" min="112" max="224" step="4" value="164">
         </div>
         <div class="setting-row">
           <label for="minimap-opacity">Độ hiển thị bản đồ mini khi rảnh <output id="minimap-opacity-value" for="minimap-opacity">50%</output></label>

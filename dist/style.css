@@ -2149,7 +2149,7 @@ button:active:not(:disabled) {
 
 /* Mặt đứng: bản đồ hướng ở góc phải, nút model và bàn phím số dời sang trái bản đồ */
 .sheet.is-short:has(#elevation-minimap:not([hidden])) :is(#model-tools, #block-tools, #draw-keypad-panel) {
-  right: 172px;
+  right: calc(var(--minimap-size, 164px) + 8px);
 }
 
 .sheet.is-short:has(#elevation-minimap:not([hidden])) .sheet-dock {
@@ -2354,7 +2354,7 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 }
 
 .sheet.is-short:has(#elevation-minimap:not([hidden])) .sheet-dock {
-  right: calc(var(--landscape-pad) + 178px);
+  right: calc(var(--landscape-pad) + var(--minimap-size, 164px) + 14px);
 }
 
 .sheet.is-short .touch-tab {
@@ -2615,7 +2615,7 @@ body.layout-portrait {
 }
 
 body.layout-portrait header {
-  --action-size: min(var(--tool-size), calc((100vw - 28px) / 5));
+  --action-size: min(var(--tool-size), calc((100vw - 32px) / 6));
 }
 
 body.layout-landscape header {
@@ -2688,6 +2688,62 @@ body header :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
 
 #sheet #elevation-minimap {
   translate: 0 var(--dock-clearance-shift, 0px);
+  width: var(--minimap-size, 164px);
+  height: var(--minimap-size, 164px);
+  overflow: hidden;
+}
+
+#elevation-minimap canvas {
+  width: 58%;
+  height: 58%;
+}
+
+#elevation-minimap .minimap-dir {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+#elevation-minimap .minimap-dir span {
+  position: absolute;
+  top: var(--label-y);
+  left: var(--label-x);
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 23%;
+  aspect-ratio: 1;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+#elevation-minimap .minimap-dir.is-active span {
+  background: #d92d20;
+  border-color: #d92d20;
+}
+
+.minimap-dir-a { clip-path: polygon(0 0, 100% 0, 50% 50%); --label-x: 50%; --label-y: 13%; }
+.minimap-dir-b { clip-path: polygon(100% 0, 100% 100%, 50% 50%); --label-x: 87%; --label-y: 50%; }
+.minimap-dir-c { clip-path: polygon(0 100%, 100% 100%, 50% 50%); --label-x: 50%; --label-y: 87%; }
+.minimap-dir-d { clip-path: polygon(0 0, 0 100%, 50% 50%); --label-x: 13%; --label-y: 50%; }
+
+#minimap-reset {
+  position: absolute;
+  inset: 25%;
+  z-index: 3;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  clip-path: circle(50%);
 }
 
 #sheet:is(.is-narrow, .is-short) #touch-tab {

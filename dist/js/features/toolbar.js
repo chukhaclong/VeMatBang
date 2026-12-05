@@ -49,6 +49,7 @@ const TOOL_ICONS = {
   delete: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   dimEdit: '<svg viewBox="0 0 24 24"><path d="M3 15v6M14 15v6M3 18h11"/><path d="M15 11l5-5-2-2-5 5-1 3z"/></svg>',
+  dimFlip: '<svg viewBox="0 0 24 24"><path d="M4 12h16M4 10v4m16-4v4M12 9V3m-3 3 3-3 3 3m-3 9v6m-3-3 3 3 3-3"/></svg>',
   dims: '<svg viewBox="0 0 24 24"><path d="M3 8v8M21 8v8M3 12h18"/><path d="M6 9.5l-3 2.5 3 2.5M18 9.5l3 2.5-3 2.5"/></svg>',
   redo: '<svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>',
   viewPlan: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h9v9M15 3v6h6"/></svg>',
@@ -295,6 +296,22 @@ function syncDimsToggle() {
     editBtn.classList.toggle('active', Boolean(state.dimEditMode));
     editBtn.setAttribute('aria-pressed', String(Boolean(state.dimEditMode)));
   }
+  const inputBtn = $('dim-input');
+  if (inputBtn) {
+    inputBtn.classList.toggle('active', Boolean(state.dimInputMode));
+    inputBtn.setAttribute('aria-pressed', String(Boolean(state.dimInputMode)));
+  }
+}
+
+export function toggleDimInput() {
+  const on = !state.dimInputMode;
+  if (on && state.dimEditMode) toggleDimEdit();
+  if (on) setMode('select');
+  state.dimInputMode = on;
+  if (on && state.settings.showDims === false) toggleDims();
+  syncDimsToggle();
+  setNotice(on ? 'Chạm vào số đo để nhập kích thước.' : 'Đã thoát chế độ nhập kích thước dim.');
+  draw();
 }
 
 const TIER_NAME = { seg: 'dim đoạn', total: 'dim tổng', single: 'dim' };
@@ -400,6 +417,7 @@ export function stepDimOffset(dir) {
 
 /** Bật / tắt chế độ Sửa dim (mặt bằng 2D): chọn dim, Tab đảo bên, kéo chân dim tới vị trí khác. */
 export function toggleDimEdit() {
+  state.dimInputMode = false;
   const on = !state.dimEditMode;
   if (on) {
     if (state.viewMode !== 'plan') setViewMode('plan');
@@ -564,6 +582,7 @@ export function setViewMode(nextViewMode) {
 
 /** Chuyển sang chế độ thao tác mới và cập nhật trạng thái thanh công cụ + dock cạnh phải. */
 export function setMode(nextMode, { pickedFromDock = false } = {}) {
+  state.dimInputMode = false;
   if (state.mode !== nextMode) {
     state.sizeFieldCleared = false;
     state.columnMode = false;
@@ -629,6 +648,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   rebuildToolDocks();
   syncDockPanels(nextMode, pickedFromDock);
   syncWallViewBar();
+  syncDimsToggle();
   syncSizeInputForMode(nextMode);
   setNotice(getModeHint(nextMode));
   draw();
@@ -878,11 +898,12 @@ export function initToolbar() {
   createIconButton(historyGroup, TOOL_ICONS.dims, 'Bật / tắt dim (2D & 3D)', toggleDims, 'toggle-dims');
   createIconButton(
     historyGroup,
-    TOOL_ICONS.dimEdit,
-    'Sửa dim: click chọn dim — Tab đảo bên tường, kéo chân dim để đổi vị trí (Delete: về mặc định)',
+    TOOL_ICONS.dimFlip,
+    'Đảo hướng dim: chọn dim rồi nhấn Tab, hoặc kéo chân dim',
     toggleDimEdit,
     'dim-edit'
   );
+  createIconButton(historyGroup, TOOL_ICONS.dimEdit, 'Nhập kích thước dim', toggleDimInput, 'dim-input');
 
   // Cột phải: nút model (Tường, Cửa, Cầu thang, Nội thất, Xây dựng) xếp dọc
   const drawGroup = $('model-tools');

@@ -7,7 +7,7 @@ import { getFreeDimGeometry } from '../core/geometry.js';
 import { $ } from '../core/dom.js';
 import { commitChange, redo, undo } from '../core/history.js';
 import { setNotice, state, sync } from '../core/state.js';
-import { openDimDeleteDialog, removeSelected, rotateSelectedClockwise, setMode, stepDimOffset, toggleDimEdit } from './toolbar.js';
+import { openDimDeleteDialog, removeSelected, rotateSelectedClockwise, setMode, stepDimOffset, toggleDimEdit, toggleDimInput } from './toolbar.js';
 import { cancelBlockDraft } from './wallBlock.js';
 import {
   applySizeKey,
@@ -154,6 +154,10 @@ function handleKeyDown(event) {
         modal.hidden = true;
         return;
       }
+    }
+    if (state.dimInputMode) {
+      toggleDimInput();
+      return;
     }
     state.start = undefined;
     state.lockedDir = null;

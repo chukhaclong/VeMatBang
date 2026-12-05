@@ -45,6 +45,7 @@ import {
   projectPointOnRay,
   snapDoorToWall,
   snapItemToWallFaces,
+  snapWallTranslation,
   snapWindowToWall,
 } from '../core/geometry.js';
 import { commitChange } from '../core/history.js';
@@ -711,6 +712,9 @@ function onPointerMove(event) {
         dx = state.lockedDir[0] * proj;
         dy = state.lockedDir[1] * proj;
       }
+      if (state.settings.objectSnap) {
+        [dx, dy] = snapWallTranslation(origItems, index, dx, dy, state.viewport.scale, wallThickness);
+      }
       if (Math.hypot(dx, dy) > 0.0005) {
         state.moveDrag.hasMoved = true;
       }
@@ -719,7 +723,7 @@ function onPointerMove(event) {
       return;
     }
 
-      if (origItem.type === 'door') {
+    if (origItem.type === 'door') {
       if (state.viewMode === 'wall' && state.activeWallView) {
         const [ux, uy] = state.activeWallView.u;
         const deltaU = state.lockedDir ? roundMm(dx * state.lockedDir[0]) : dx;

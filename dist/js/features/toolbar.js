@@ -403,6 +403,7 @@ export function toggleDimEdit() {
     if (state.settings.showDims === false) toggleDims();
   }
   state.dimEditMode = on;
+  syncTouchTab();
   state.dimEditWall = -1;
   state.dimDraft = null;
   state.dimSnap = null;
@@ -572,6 +573,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
     state.moveDrag = null;
   }
   state.mode = nextMode;
+  syncTouchTab();
   state.hover = undefined;
 
   const cfg =
@@ -629,14 +631,28 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
 }
 
 /** Xoay đối tượng đang chọn 90° theo chiều kim đồng hồ quanh tâm. */
+function canRotateSelection() {
+  const item = state.items[state.selected];
+  return Boolean(item && !['wall', 'dimension', 'column', 'wall_block'].includes(item.type) &&
+    !(state.viewMode === 'wall' && ['door', 'window'].includes(item.type)));
+}
+
+function syncTouchTab() {
+  const touch = isTouchUI();
+  const selected = state.items[state.selected];
+  const canUseTab = state.dimEditMode ||
+    (state.mode === 'wall' && state.viewMode === 'plan') ||
+    (state.mode === 'select' && selected?.type === 'wall' && state.viewMode === 'plan') ||
+    (['select', 'move'].includes(state.mode) && canRotateSelection());
+  $('touch-tab').hidden = !touch || !canUseTab;
+  $('sheet').classList.toggle('touch-ui', touch);
+  $('distance').tabIndex = touch ? 0 : -1;
+}
+
 export function rotateSelectedClockwise() {
   const index = state.selected;
   const item = state.items[index];
-  if (!item || ['wall', 'dimension', 'column', 'wall_block'].includes(item.type)) return false;
-  if (state.viewMode === 'wall' && (item.type === 'door' || item.type === 'window')) {
-    setNotice('Cửa đi / cửa sổ đã khóa xoay ở chế độ mặt đứng.');
-    return true;
-  }
+  if (!canRotateSelection()) return false;
   const pivot = getSymbolRotatePivots(item)[4] ?? [item.x, item.y];
   const rotated = rotateItemAroundPivot({ ...item, angle: item.angle ?? 0 }, pivot, 90);
 
@@ -707,7 +723,7 @@ function layoutSideRails() {
   if (sheet) {
     sheet.classList.toggle('is-narrow', narrow);
     sheet.classList.toggle('is-short', short);
-    const kpOpen = Boolean(keypadEl && !keypadEl.hidden);
+    const kpOpen = Boolean(isTouchUI() && keypadEl && !keypadEl.hidden);
     sheet.classList.toggle('has-keypad', kpOpen);
     sheet.style.setProperty('--kp-h', kpOpen && narrow ? `${keypadEl.offsetHeight}px` : '0px');
   }
@@ -767,7 +783,7 @@ function layoutSideRails() {
   if (rightRail && modelTools) {
     const keypad = $('draw-keypad-panel');
     // Điện thoại (hẹp / thấp): cột nút model giữ dọc, bàn phím số nằm riêng (thanh đáy / bên cạnh)
-    const horizontal = Boolean(keypad && !keypad.hidden) && !narrow && !short;
+    const horizontal = Boolean(isTouchUI() && keypad && !keypad.hidden) && !narrow && !short;
     modelTools.classList.toggle('horizontal', horizontal);
     if (!modelTools.classList.contains('user-docked')) {
       modelTools.setAttribute('aria-orientation', horizontal ? 'horizontal' : 'vertical');
@@ -874,11 +890,6 @@ export function initToolbar() {
 
   // Nút Tab cho cảm ứng: phát phím Tab như bàn phím
   const touchTab = $('touch-tab');
-  const syncTouchTab = () => {
-    const on = isTouchUI();
-    if (touchTab) touchTab.hidden = !on || !state.settings.showTouchTab;
-    $('sheet')?.classList.toggle('touch-ui', on);
-  };
   syncTouchTab();
   onTouchUI(syncTouchTab);
   onSync(syncTouchTab);

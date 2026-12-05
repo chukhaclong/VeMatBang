@@ -2466,10 +2466,6 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   padding-inline: 6px;
 }
 
-.sheet.is-narrow:has(#view3d-controls:not([hidden])) .touch-tab {
-  display: none;
-}
-
 .sheet.is-narrow .freehand-toggle {
   top: calc(var(--portrait-toolbar-row) + 4px);
   right: 4px;
@@ -2706,8 +2702,15 @@ body header :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   padding: 0;
 }
 
-#sheet.is-short:has(#view3d-controls:not([hidden])) #touch-tab {
+#sheet:not(.touch-ui) #draw-directions-panel,
+#sheet:not(.touch-ui) #draw-keypad-panel :is(button, label, .size-unit) {
   display: none;
+}
+
+#sheet:not(.touch-ui) #draw-keypad-panel {
+  position: absolute;
+  clip-path: inset(100%);
+  pointer-events: none;
 }
 
 header .freehand-toggle {

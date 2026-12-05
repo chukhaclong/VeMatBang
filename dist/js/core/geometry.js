@@ -1341,7 +1341,8 @@ function closestPointOnSegment(point, a, b) {
  * - Ưu tiên 4 góc của mỗi tường và điểm neo các model.
  * - Bắt dính lên cả 4 cạnh xung quanh thân tường (mép ngoài, mép trong, 2 đầu) để đặt model khít tường.
  */
-export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL_THICKNESS) {
+export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL_THICKNESS,
+  miteredWalls = getMiteredWalls(items, defaultThickness)) {
   const maxDist = 12 / scale;
   let bestVertex = null;
   let bestVertexDist = maxDist;
@@ -1357,7 +1358,6 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
   };
 
   // 1. Bắt điểm theo tất cả các góc tường tự hoàn thiện (góc vát nối + mép tường)
-  const miteredWalls = getMiteredWalls(items, defaultThickness);
   for (const w of miteredWalls) {
     for (const corner of w.corners) checkVertex(corner);
     for (let i = 0; i < 4; i++) {
@@ -1407,6 +1407,49 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
   }
 
   return bestVertex || bestEdge;
+}
+
+/** Bắt góc hoặc đầu tường khi kéo, giữ phương dịch vuông góc với trục tường. */
+export function snapWallTranslation(items, index, dx, dy, scale, thickness = WALL_THICKNESS) {
+  const wall = items[index];
+  const length = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  if (length < 1e-6) return [dx, dy];
+  const ux = (wall.a - wall.x) / length;
+  const uy = (wall.b - wall.y) / length;
+  const offset = -uy * dx + ux * dy;
+  if (Math.abs(offset) < 0.0005) return [dx, dy];
+  const anchors = [
+    [wall.x, wall.y], [wall.a, wall.b],
+    ...getWallCorners(wall.x, wall.y, wall.a, wall.b, wall.align, wall.thickness ?? thickness).corners,
+  ];
+  const others = items.filter((_, i) => i !== index);
+  const targetWalls = getMiteredWalls(others, thickness);
+  let best = offset;
+  let bestDistance = 12 / scale;
+
+  for (const [x, y] of anchors) {
+    const consider = (tx, ty) => {
+      const candidate = -uy * (tx - x) + ux * (ty - y);
+      const distance = Math.abs(candidate - offset);
+      if (distance > bestDistance) return;
+      best = candidate;
+      bestDistance = distance;
+    };
+    const point = findObjectSnapPoint(others, [x - uy * offset, y + ux * offset], scale, thickness, targetWalls);
+    if (point && Math.abs(ux * (point[0] - x) + uy * (point[1] - y)) <= 0.001) consider(...point);
+
+    for (const { corners } of targetWalls) {
+      for (let i = 0; i < corners.length; i++) {
+        const [ax, ay] = corners[i];
+        const [bx, by] = corners[(i + 1) % corners.length];
+        const span = ux * (bx - ax) + uy * (by - ay);
+        if (Math.abs(span) < 1e-9) continue;
+        const t = (ux * (x - ax) + uy * (y - ay)) / span;
+        if (t >= 0 && t <= 1) consider(ax + t * (bx - ax), ay + t * (by - ay));
+      }
+    }
+  }
+  return [-uy * best, ux * best];
 }
 
 /** Làm tròn tọa độ theo bước lưới khi chế độ bắt điểm bật. */

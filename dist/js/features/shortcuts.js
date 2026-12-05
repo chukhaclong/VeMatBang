@@ -7,7 +7,7 @@ import { getFreeDimGeometry } from '../core/geometry.js';
 import { $ } from '../core/dom.js';
 import { commitChange, redo, undo } from '../core/history.js';
 import { setNotice, state, sync } from '../core/state.js';
-import { openDimDeleteDialog, removeSelected, setMode, stepDimOffset, toggleDimEdit } from './toolbar.js';
+import { openDimDeleteDialog, removeSelected, rotateSelectedClockwise, setMode, stepDimOffset, toggleDimEdit } from './toolbar.js';
 import { cancelBlockDraft } from './wallBlock.js';
 import {
   applySizeKey,
@@ -69,6 +69,9 @@ function handleDrawingShortcuts(event) {
 function handleKeyDown(event) {
   // Gõ trong menu Lưu (ô tên bản vẽ) không kích hoạt phím tắt bản vẽ
   if (event.target.closest?.('#save-menu')) return;
+  const plainTab = event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (event.key === 'Tab' && (!plainTab || event.target.matches?.('input, textarea, select, [contenteditable]') ||
+    ['settings-modal', 'new-plan-modal', 'dim-delete-modal', 'dim-edit-popover'].some((id) => $(id)?.hidden === false))) return;
 
   // Chế độ Sửa dim
   if (state.dimEditMode && !event.target.matches?.('input, textarea, select')) {
@@ -131,6 +134,11 @@ function handleKeyDown(event) {
   ) {
     event.preventDefault();
     toggleWallAlign();
+    return;
+  }
+
+  if (plainTab && (state.mode === 'select' || state.mode === 'move') && rotateSelectedClockwise()) {
+    event.preventDefault();
     return;
   }
 

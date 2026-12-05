@@ -6,7 +6,7 @@
 
 import { isTouchUI, onTouchUI } from '../core/touch.js';
 
-const NUMERIC = 'input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"], input[data-numpad]';
+const NUMERIC = 'input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"], input[data-numpad], input[data-numpad-ready]';
 const KEYS = ['7', '8', '9', '⌫', '4', '5', '6', 'C', '1', '2', '3', 'OK', '0', '.', '-'];
 
 let pad = null;
@@ -18,7 +18,6 @@ function prepare(input) {
   if (!input || input.dataset.numpadReady) return;
   input.dataset.numpadReady = '1';
   if (input.type === 'number') {
-    input.dataset.numpadType = 'number';
     input.type = 'text';
   }
   input.setAttribute('inputmode', 'none');
@@ -68,7 +67,8 @@ function press(key) {
     if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
     return;
   }
-  let v = fresh ? '' : input.value;
+  const replaceSelection = fresh && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+  let v = replaceSelection ? '' : input.value;
   fresh = false;
   if (key === '⌫') v = v.slice(0, -1);
   else if (key === 'C') v = '';
@@ -81,10 +81,11 @@ function press(key) {
 }
 
 function show(input) {
+  if (target === input) return;
   ensurePad();
   target = input;
-  // Ô đang được chọn toàn bộ (VD ô sửa dim): phím đầu tiên thay giá trị cũ
-  fresh = input.value !== '' && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+  // Ô sửa dim có thể chọn toàn bộ văn bản ngay sau sự kiện focusin.
+  fresh = true;
   pad.hidden = false;
 }
 
@@ -117,9 +118,14 @@ export function initNumPad() {
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) return;
     if (input.id === 'distance') return;
-    if (!input.matches(NUMERIC) && !input.dataset.numpadType) return;
+    if (!input.matches(NUMERIC)) return;
     prepare(input);
     show(input);
+  });
+  document.addEventListener('click', (event) => {
+    if (!isTouchUI()) return;
+    const input = event.target.closest?.(NUMERIC);
+    if (input && input.id !== 'distance' && !input.disabled && !input.readOnly) show(input);
   });
   document.addEventListener('focusout', (event) => {
     if (event.target === target && !pad?.contains(event.relatedTarget)) {

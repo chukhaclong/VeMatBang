@@ -9,7 +9,6 @@ import { $, createButton } from '../core/dom.js';
 import {
   getCardinalDirectionLetter,
   getDefaultStandingPoint,
-  getRotateStep,
   getSymbolRotatePivots,
   rotateItemAroundPivot,
   getOutwardWallSign,
@@ -45,7 +44,6 @@ import { syncSizeInputForMode, toggleFreehandWall } from './wallBuilder.js';
 const TOOL_ICONS = {
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2-3 6z"/></svg>',
   move: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>',
-  rotate: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
   delete: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   dimEdit: '<svg viewBox="0 0 24 24"><path d="M3 15v6M14 15v6M3 18h11"/><path d="M15 11l5-5-2-2-5 5-1 3z"/></svg>',
@@ -119,12 +117,6 @@ function getModeHint(mode) {
     }
     return 'Kéo đối tượng, hoặc bấm phím hướng để khóa trục + nhập khoảng cách rồi nhấn Enter.';
   }
-  if (mode === 'rotate') {
-    if (state.selected < 0) return 'Chạm vào cửa, nội thất hoặc chi tiết xây dựng để hiện 5 điểm xoay.';
-    const item = state.items[state.selected];
-    if (item && getRotateStep(item.type) === 0) return 'Tường không hỗ trợ xoay (0°).';
-    return 'Chọn 1 trong 5 điểm xoay (4 góc hoặc tâm) rồi bấm Xoay trái / Xoay phải.';
-  }
   return `Chạm điểm đầu để đặt ${getModeDisplayName(mode).toLowerCase()}, chọn hướng rồi nhập Dài x Rộng.`;
 }
 
@@ -167,18 +159,6 @@ function syncDockPanels(mode, pickedFromDock) {
 
 function selectDockModel(mode) {
   setMode(mode, { pickedFromDock: true });
-}
-
-export function syncRotateControls() {
-  const bar = $('rotate-controls');
-  if (!bar) return;
-
-  const item = state.selected >= 0 ? state.items[state.selected] : null;
-  const lockedInWall =
-    state.viewMode === 'wall' && (item?.type === 'door' || item?.type === 'window');
-  const canRotate =
-    state.mode === 'rotate' && Boolean(item) && !lockedInWall && getRotateStep(item.type) > 0;
-  bar.hidden = !canRotate;
 }
 
 export function renderLayerPanel() {
@@ -642,37 +622,29 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
 
   rebuildToolDocks();
   syncDockPanels(nextMode, pickedFromDock);
-  syncRotateControls();
   syncWallViewBar();
   syncSizeInputForMode(nextMode);
   setNotice(getModeHint(nextMode));
   draw();
 }
 
-/** Xoay đối tượng đang chọn quanh điểm xoay (1 trong 5 điểm) theo chiều trái (-1) hoặc phải (+1). */
-export function rotateSelectedBy(directionSign) {
+/** Xoay đối tượng đang chọn 90° theo chiều kim đồng hồ quanh tâm. */
+export function rotateSelectedClockwise() {
   const index = state.selected;
-  if (index < 0) return;
-
   const item = state.items[index];
+  if (!item || ['wall', 'dimension', 'column', 'wall_block'].includes(item.type)) return false;
   if (state.viewMode === 'wall' && (item.type === 'door' || item.type === 'window')) {
     setNotice('Cửa đi / cửa sổ đã khóa xoay ở chế độ mặt đứng.');
-    return;
+    return true;
   }
-  const step = getRotateStep(item.type);
-  if (step === 0) {
-    setNotice('Tường không hỗ trợ xoay (0°).');
-    return;
-  }
-
-  const pivots = getSymbolRotatePivots(item);
-  const pivot = pivots[state.rotatePivotIndex] ?? pivots[4] ?? [item.x, item.y];
-  const rotated = rotateItemAroundPivot(item, pivot, directionSign * step);
+  const pivot = getSymbolRotatePivots(item)[4] ?? [item.x, item.y];
+  const rotated = rotateItemAroundPivot({ ...item, angle: item.angle ?? 0 }, pivot, 90);
 
   const updated = state.items.map((entry, i) => (i === index ? rotated : entry));
   commitChange(updated, { keepSelected: true });
   const name = (MODES[item.type] || item.label || 'đối tượng').toLowerCase();
-  setNotice(`Đã xoay ${name} ${directionSign > 0 ? 'phải' : 'trái'} ${step}°.`);
+  setNotice(`Đã xoay ${name} 90° theo chiều kim đồng hồ.`);
+  return true;
 }
 
 /** Xóa đối tượng đang được chọn. */
@@ -691,7 +663,6 @@ function syncToolbarButtons() {
   $('undo').disabled = !canUndo();
   $('redo').disabled = !canRedo();
   $('delete').disabled = state.dimEditMode ? state.dimEditWall < 0 : state.selected < 0;
-  syncRotateControls();
   syncWallViewBar();
   if (!is3d && state.mode === 'move') {
     syncSizeInputForMode('move');
@@ -856,7 +827,6 @@ export function initToolbar() {
   const editGroup = $('edit-tools');
   createIconButton(editGroup, TOOL_ICONS.select, 'Chọn', () => setMode('select'), 'mode-select');
   createIconButton(editGroup, TOOL_ICONS.move, 'Di chuyển', () => setMode('move'), 'mode-move');
-  createIconButton(editGroup, TOOL_ICONS.rotate, 'Xoay', () => setMode('rotate'), 'mode-rotate');
 
   // Dòng dưới cùng bên trái: Xóa / Hoàn tác / Làm lại
   const historyGroup = $('history-tools');
@@ -938,8 +908,6 @@ export function initToolbar() {
   $('view3d-hide-models').onclick = () => setView3dHideMode('models');
   $('view3d-hide-none').onclick = () => setView3dHideMode('none');
 
-  $('rotate-left').onclick = () => rotateSelectedBy(-1);
-  $('rotate-right').onclick = () => rotateSelectedBy(1);
 
   $('wall-move-keep-length').onclick = () => {
     state.wallMoveMode = 'keep_length';

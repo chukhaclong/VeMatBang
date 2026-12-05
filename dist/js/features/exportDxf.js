@@ -381,11 +381,12 @@ function symbolToDxf(item, planItems, settings, mapper, layers) {
     const j2b = mapper.toLocal(item.x, item.y, item.angle, w, b1);
     out.push(...dxfLine(layer, ...j1a, ...j1b), ...dxfLine(layer, ...j2a, ...j2b));
 
-    const [cx, cy] = mapper.toPoint(item.x, item.y);
-    const [lx, ly] = mapper.toLocal(item.x, item.y, item.angle, 0, h);
+    const hinge = item.doorHingeRight ? w : 0;
+    const [cx, cy] = mapper.toLocal(item.x, item.y, item.angle, hinge, 0);
+    const [lx, ly] = mapper.toLocal(item.x, item.y, item.angle, hinge, h);
     const radius = w * mapper.scale;
-    const startAngle = ((-item.angle - 90) % 360 + 360) % 360;
-    const endAngle = ((-item.angle) % 360 + 360) % 360;
+    const startAngle = ((-item.angle - (item.doorHingeRight ? 180 : 90)) % 360 + 360) % 360;
+    const endAngle = ((-item.angle - (item.doorHingeRight ? 90 : 0)) % 360 + 360) % 360;
     out.push(...dxfLine(layer, cx, cy, lx, ly), ...dxfArc(layer, cx, cy, radius, startAngle, endAngle));
     return out;
   }

@@ -497,8 +497,8 @@ function onPointerDown(event) {
     return;
   }
 
-  // Chuột giữa để trượt khung nhìn (pan)
-  if (event.button === 1) {
+  // Chuột giữa hoặc công cụ Pan để dời khung nhìn.
+  if (event.button === 1 || (event.button === 0 && state.mode === 'pan')) {
     state.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
     event.preventDefault();

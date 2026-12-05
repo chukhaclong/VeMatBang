@@ -2603,6 +2603,7 @@ export function projectElevationScene(items, wallView, wallHeight, defaultThickn
       wallIndex: hostWallIndex,
       wallHeight: hostWallH,
       type: item.type,
+      hingeRight: item.doorHingeRight ? u2 > u1 : u1 > u2,
       x: leftU,
       y: openY + (maxWallH - hostWallH),
       w: rightU - leftU,

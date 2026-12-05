@@ -137,7 +137,7 @@
         <!-- Cột trái: 3D/2D + Mặt bằng/Tường ở góc trên; Chọn / Di chuyển / Xoay (2D) hoặc điều hướng 3D ở giữa;
              bảng khóa hướng (khi vẽ / di chuyển) ở góc dưới, đẩy cụm nút lên trên -->
         <!-- Nút Tab cho cảm ứng (điện thoại / máy tính bảng): cạnh trong nút 3D/2D -->
-        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi chế độ vẽ tường (Ng / Tr / Cột), đảo bên dim…">Tab</button>
+        <button id="touch-tab" class="touch-tab" type="button" hidden title="Tab: đổi kiểu vẽ tường, đảo dim, xoay model hoặc đổi hướng mở cửa">Tab</button>
 
         <div class="left-rail">
           <div id="view-tools" class="side-tools" role="toolbar" aria-label="Chế độ xem" aria-orientation="vertical"></div>
@@ -148,7 +148,7 @@
               <svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M12 3v18"/><path d="M18.5 6.5l1.8 1.2-.2-2.2"/></svg>
             </button>
             <button id="view3d-pan" type="button" class="tool-btn-icon" title="Dời khung nhìn (Pan) — kéo để dời" aria-label="Dời khung nhìn (Pan)" aria-pressed="false">
-              <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2L4 14a1.5 1.5 0 0 1 2-2z"/></svg>
             </button>
             <button id="view3d-reset" type="button" class="tool-btn-icon" title="Đặt lại góc nhìn (nháy đúp)" aria-label="Đặt lại góc nhìn">
               <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/></svg>
@@ -226,8 +226,8 @@
           <input id="tool-size" type="range" min="75" max="125" step="5" value="100">
         </div>
         <div class="setting-row">
-          <label for="direction-size">Nút điều hướng <output id="direction-size-value" for="direction-size">100%</output></label>
-          <input id="direction-size" type="range" min="75" max="125" step="5" value="100">
+          <label for="direction-size">Nút điều hướng <output id="direction-size-value" for="direction-size">150%</output></label>
+          <input id="direction-size" type="range" min="150" max="200" step="5" value="150">
         </div>
         <div class="setting-row">
           <label for="keypad-size">Bảng số <output id="keypad-size-value" for="keypad-size">100%</output></label>

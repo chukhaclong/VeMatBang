@@ -438,7 +438,7 @@ function drawWallDimsSide(ctx, wallItem, items, scale, sign, show = { seg: true,
   }
 }
 
-function renderDoor(ctx, width, height, wallBand, active) {
+function renderDoor(ctx, width, height, wallBand, active, hingeRight) {
   const [minV, maxV] = wallBand;
   const bandH = maxV - minV;
   const jambW = Math.min(0.045, width * 0.12);
@@ -452,10 +452,16 @@ function renderDoor(ctx, width, height, wallBand, active) {
   ctx.fillRect(0, minV - 0.005, jambW, bandH + 0.01);
   ctx.fillRect(width - jambW, minV - 0.005, jambW, bandH + 0.01);
 
+  ctx.save();
+  if (hingeRight) {
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+  }
   drawLine(ctx, 0, 0, 0, height);
   ctx.beginPath();
   ctx.ellipse(0, 0, width, height, 0, 0, Math.PI / 2);
   ctx.stroke();
+  ctx.restore();
 }
 
 function renderBedDetails(ctx, width, height) {
@@ -642,7 +648,7 @@ function renderSymbol(ctx, item, active, items = []) {
 
   if (item.type === 'door') {
     const wallBand = getDoorWallBand(item, items, state.settings.wallThickness);
-    renderDoor(ctx, width, height, wallBand, active);
+    renderDoor(ctx, width, height, wallBand, active, item.doorHingeRight);
     return;
   }
 
@@ -1372,15 +1378,17 @@ export function drawElevationOpening(ctx, op, scale, isSelected = false) {
 
   if (op.type === 'door') {
     // Ký hiệu nét đứt hướng mở cánh (đỉnh nhọn phía bản lề) + tay nắm cửa phía mở
+    const hinge = op.hingeRight ? op.x + op.w - frame : op.x + frame;
+    const latch = op.hingeRight ? op.x + frame : op.x + op.w - frame;
     ctx.save();
     ctx.setLineDash([4 / scale, 3 / scale]);
     ctx.lineWidth = 1 / scale;
-    drawLine(ctx, op.x + op.w - frame, op.y + frame, op.x + frame, op.y + op.h / 2);
-    drawLine(ctx, op.x + op.w - frame, op.y + op.h, op.x + frame, op.y + op.h / 2);
+    drawLine(ctx, latch, op.y + frame, hinge, op.y + op.h / 2);
+    drawLine(ctx, latch, op.y + op.h, hinge, op.y + op.h / 2);
     ctx.restore();
     ctx.fillStyle = COLORS.strokeDefault;
     ctx.beginPath();
-    ctx.arc(op.x + op.w - frame * 2.2, op.y + op.h * 0.52, 3 / scale, 0, Math.PI * 2);
+    ctx.arc(latch + Math.sign(hinge - latch) * frame * 1.2, op.y + op.h * 0.52, 3 / scale, 0, Math.PI * 2);
     ctx.fill();
   } else {
     // Chia đố giữa cửa sổ

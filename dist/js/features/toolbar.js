@@ -9,6 +9,7 @@ import { $, createButton } from '../core/dom.js';
 import {
   getCardinalDirectionLetter,
   getDefaultStandingPoint,
+  getItemSize,
   getSymbolRotatePivots,
   rotateItemAroundPivot,
   getOutwardWallSign,
@@ -42,6 +43,7 @@ import { onModelCatalogChange } from './settings.js';
 import { syncSizeInputForMode, toggleFreehandWall } from './wallBuilder.js';
 
 const TOOL_ICONS = {
+  pan: '<svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2L4 14a1.5 1.5 0 0 1 2-2z"/></svg>',
   select: '<svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2-3 6z"/></svg>',
   move: '<svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>',
   delete: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
@@ -111,6 +113,7 @@ function getModeHint(mode) {
     return `Tường [${tag} · Tab đổi Ng / Tr / Cột]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
   }
   if (mode === 'select') return 'Chọn một đối tượng để thao tác hoặc xóa.';
+  if (mode === 'pan') return 'Kéo để dời khung nhìn.';
   if (mode === 'move') {
     if (state.selected < 0) {
       return 'Chạm vào đối tượng để kéo, hoặc chọn hướng + nhập khoảng cách rồi Enter.';
@@ -121,6 +124,7 @@ function getModeHint(mode) {
 }
 
 function getCursorForMode(mode) {
+  if (mode === 'pan') return 'grab';
   if (mode === 'move') return 'move';
   if (mode === 'select' || mode === 'rotate') return 'default';
   return 'crosshair';
@@ -135,7 +139,7 @@ function getVisibleModelsForDock(dockType) {
 
 function syncDockPanels(mode, pickedFromDock) {
   const cfg =
-    mode === 'select' || mode === 'move' || mode === 'rotate' || mode === 'wall'
+    ['select', 'move', 'pan', 'rotate', 'wall'].includes(mode)
       ? null
       : getModelConfig(mode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
@@ -577,7 +581,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   state.hover = undefined;
 
   const cfg =
-    nextMode === 'select' || nextMode === 'move' || nextMode === 'rotate' || nextMode === 'wall'
+    ['select', 'move', 'pan', 'rotate', 'wall'].includes(nextMode)
       ? null
       : getModelConfig(nextMode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
@@ -588,7 +592,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
 
   $('plan').style.cursor = state.viewMode === '3d' ? 'grab' : getCursorForMode(nextMode);
 
-  for (const key of ['select', 'move', 'rotate', 'wall', 'stairs']) {
+  for (const key of ['select', 'move', 'pan', 'wall', 'stairs']) {
     const btn = $(`mode-${key}`);
     if (!btn) continue;
     btn.classList.toggle('active', key === nextMode);
@@ -634,7 +638,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
 function canRotateSelection() {
   const item = state.items[state.selected];
   return Boolean(item && !['wall', 'dimension', 'column', 'wall_block'].includes(item.type) &&
-    !(state.viewMode === 'wall' && ['door', 'window'].includes(item.type)));
+    !(state.viewMode === 'wall' && item.type === 'window'));
 }
 
 function syncTouchTab() {
@@ -647,12 +651,28 @@ function syncTouchTab() {
   $('touch-tab').hidden = !touch || !canUseTab;
   $('sheet').classList.toggle('touch-ui', touch);
   $('distance').tabIndex = touch ? 0 : -1;
+  const pan = $('mode-pan');
+  if (pan) pan.hidden = !touch;
 }
 
 export function rotateSelectedClockwise() {
   const index = state.selected;
   const item = state.items[index];
   if (!canRotateSelection()) return false;
+  if (item.type === 'door') {
+    const next = { ...item, doorHingeRight: !item.doorHingeRight };
+    if (item.doorHingeRight) {
+      const angle = item.angle ?? 0;
+      const radians = angle * Math.PI / 180;
+      const [width] = getItemSize(item);
+      next.x += Math.cos(radians) * width;
+      next.y += Math.sin(radians) * width;
+      next.angle = (angle + 180) % 360;
+    }
+    commitChange(state.items.map((entry, i) => i === index ? next : entry), { keepSelected: true });
+    setNotice('Đã đổi bản lề hoặc hướng mở cửa.');
+    return true;
+  }
   const pivot = getSymbolRotatePivots(item)[4] ?? [item.x, item.y];
   const rotated = rotateItemAroundPivot({ ...item, angle: item.angle ?? 0 }, pivot, 90);
 
@@ -696,6 +716,11 @@ function activateDockButton(dockType, lastMode, fallback) {
     return;
   }
   const target = visible.some((m) => m.key === lastMode) ? lastMode : visible[0]?.key || fallback;
+  if (isTouchUI()) {
+    setMode('select');
+    syncDockPanels(target);
+    return;
+  }
   setMode(target);
 }
 
@@ -843,6 +868,7 @@ export function initToolbar() {
   const editGroup = $('edit-tools');
   createIconButton(editGroup, TOOL_ICONS.select, 'Chọn', () => setMode('select'), 'mode-select');
   createIconButton(editGroup, TOOL_ICONS.move, 'Di chuyển', () => setMode('move'), 'mode-move');
+  createIconButton(editGroup, TOOL_ICONS.pan, 'Dời khung nhìn (Pan)', () => setMode('pan'), 'mode-pan');
 
   // Dòng dưới cùng bên trái: Xóa / Hoàn tác / Làm lại
   const historyGroup = $('history-tools');

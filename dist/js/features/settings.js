@@ -33,10 +33,13 @@ function syncControlSizes() {
   for (const profile of controlProfiles) {
     for (const control of controlSizes) {
       const saved = state.settings.controlSizes?.[profile]?.[control];
-      const percent = Number.isFinite(saved) ? Math.min(125, Math.max(75, saved)) : 100;
+      const field = $(`${control}-size`);
+      const percent = Number.isFinite(saved)
+        ? Math.min(Number(field.max), Math.max(Number(field.min), saved))
+        : control === 'direction' ? 150 : 100;
       document.body.style.setProperty(`--${profile}-${control}-scale`, String(percent / 100));
       if (profile === selected) {
-        $(`${control}-size`).value = percent;
+        field.value = percent;
         $(`${control}-size-value`).textContent = `${percent}%`;
       }
     }

@@ -707,14 +707,15 @@ function addDoor(scene, item, host, defaultWallH) {
 
   // 3. Cánh cửa mở 90° (bản lề ở mép trong khuôn, quét theo trục v từ mặt tường phía mở)
   const leafT = 0.04;
+  const leafU = item.doorHingeRight ? w - ft - leafT : ft;
   const lv0 = fv1 + ct;
   const leafLen = Math.max(0.2, w - ft * 2);
-  scene.addLocalBox(frame, ft, ft + leafT, lv0, lv0 + leafLen, zBot + 0.01, zTop - ft, MATERIALS.doorLeaf);
+  scene.addLocalBox(frame, leafU, leafU + leafT, lv0, lv0 + leafLen, zBot + 0.01, zTop - ft, MATERIALS.doorLeaf);
   // Tay nắm hai phía
   const hz = zBot + Math.min(1.0, (zTop - zBot) * 0.48);
   const hv = lv0 + leafLen - 0.06;
-  scene.addLocalBox(frame, ft - 0.04, ft, hv - 0.11, hv, hz - 0.02, hz + 0.02, MATERIALS.handle, { shadow: false });
-  scene.addLocalBox(frame, ft + leafT, ft + leafT + 0.04, hv - 0.11, hv, hz - 0.02, hz + 0.02, MATERIALS.handle, {
+  scene.addLocalBox(frame, leafU - 0.04, leafU, hv - 0.11, hv, hz - 0.02, hz + 0.02, MATERIALS.handle, { shadow: false });
+  scene.addLocalBox(frame, leafU + leafT, leafU + leafT + 0.04, hv - 0.11, hv, hz - 0.02, hz + 0.02, MATERIALS.handle, {
     shadow: false,
   });
 }

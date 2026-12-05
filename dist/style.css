@@ -2636,7 +2636,7 @@ body.layout-landscape header {
 .sheet.is-narrow {
   --direction-scale: var(--portrait-direction-scale, 1);
   --keypad-scale: var(--portrait-keypad-scale, 1);
-  --direction-button: calc(clamp(30px, 10.5vw, 44px) * var(--direction-scale));
+  --direction-button: calc(min(clamp(30px, 10.5vw, 44px), (100vw - 166px) / 6) * var(--direction-scale));
   --action-size: min(var(--tool-size), calc((100vw - 44px) / 7));
   --portrait-tool-button: var(--action-size);
 }
@@ -2700,6 +2700,16 @@ body header :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   min-width: 0;
   min-height: 0;
   padding: 0;
+}
+
+#sheet.is-narrow #touch-tab {
+  width: calc(var(--action-size) * 1.5);
+  height: calc(var(--action-size) * 2);
+}
+
+#sheet.is-short #touch-tab {
+  width: calc(var(--action-size) * 2);
+  height: calc(var(--action-size) * 1.5);
 }
 
 #sheet:not(.touch-ui) #draw-directions-panel,

@@ -98,9 +98,6 @@ function getModeDisplayName(mode) {
 }
 
 function getModeHint(mode) {
-  if (state.viewMode === 'top') {
-    return 'Chế độ Top View (điểm tụ ở tâm màn hình): kéo để dời khung nhìn, lăn chuột để phóng/thu, bấm lại nút Top View để về 2D.';
-  }
   if (state.viewMode === '3d') {
     return 'Chế độ 3D (chỉ xem): chọn Orbit / Pan ở cột bên trái rồi kéo; Shift đổi tạm công cụ, chuột phải để dời, lăn chuột để phóng, nháy đúp để đặt lại.';
   }
@@ -156,7 +153,7 @@ function syncDockPanels(mode, pickedFromDock) {
       : getModelConfig(mode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
 
-  const showDock = state.viewMode !== '3d' && state.viewMode !== 'top' && !(pickedFromDock && isTouchUI());
+  const showDock = state.viewMode !== '3d' && !(pickedFromDock && isTouchUI());
   const isDoor = showDock && dockType === 'door' && getVisibleModelsForDock('door').length > 1;
   const isFurniture = showDock && dockType === 'furniture' && getVisibleModelsForDock('furniture').length > 1;
   const isConstruction =
@@ -250,8 +247,8 @@ export function syncWallViewBar() {
     }
   }
 
-  // 3D / Top View chỉ xem: ẩn toàn bộ nút thao tác / model, thay bằng cột điều hướng Orbit / Pan bên trái
-  const is3dView = state.viewMode === '3d' || state.viewMode === 'top';
+  // Chỉ 3D tự do ẩn toàn bộ nút thao tác / model; Top View dùng thanh công cụ vẽ giống 2D (không có tường lồi/lõm)
+  const is3dView = state.viewMode === '3d';
   for (const id of ['edit-tools', 'model-tools']) {
     const el = $(id);
     if (el) el.classList.toggle('tool-hidden-3d', is3dView);
@@ -273,7 +270,7 @@ export function syncWallViewBar() {
 function syncView3dControls() {
   const panel = $('view3d-controls');
   if (!panel) return;
-  const is3d = state.viewMode === '3d' || state.viewMode === 'top';
+  const is3d = state.viewMode === '3d';
   panel.hidden = !is3d;
   const blockTools = $('block-tools');
   if (blockTools) blockTools.hidden = !is3d;
@@ -745,9 +742,10 @@ function canRotateSelection() {
 function syncTouchTab() {
   const touch = isTouchUI();
   const selected = state.items[state.selected];
+  const isPlanLike = state.viewMode === 'plan' || state.viewMode === 'top';
   const canUseTab = state.dimEditMode ||
-    (['wall', 'door', 'stairs', 'column'].includes(state.mode) && state.viewMode === 'plan') ||
-    (state.mode === 'select' && selected?.type === 'wall' && state.viewMode === 'plan') ||
+    (['wall', 'door', 'stairs', 'column'].includes(state.mode) && isPlanLike) ||
+    (state.mode === 'select' && selected?.type === 'wall' && isPlanLike) ||
     (['select', 'move'].includes(state.mode) && canRotateSelection());
   $('touch-tab').hidden = !touch || !canUseTab;
   $('sheet').classList.toggle('touch-ui', touch);

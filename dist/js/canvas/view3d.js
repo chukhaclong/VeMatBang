@@ -2203,15 +2203,84 @@ function drawAttachedDims3D(ctx, cam, frame, index) {
   state.view3dDimHitboxes = hitboxes;
 }
 
+function buildOccluderList(polys) {
+  const list = [];
+  for (const p of polys || []) {
+    if (p.pass !== 'opaque' || p.pts.length < 3) continue;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const [x, y, z] of p.pts) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+    // Bỏ qua mặt sàn (z ~ 0) vì dim nằm trên sàn không bị sàn che
+    if (maxZ <= 0.015) continue;
+    const ax = Math.abs(p.normal[0]), ay = Math.abs(p.normal[1]), az = Math.abs(p.normal[2]);
+    const drop = az >= ax && az >= ay ? 2 : ax >= ay ? 0 : 1;
+    list.push({ pts: p.pts, normal: p.normal, minX, minY, minZ, maxX, maxY, maxZ, drop });
+  }
+  return list;
+}
+
+function isPointOccluded3D(pt, cam, occluders) {
+  if (!occluders?.length) return false;
+  const ox = cam.position[0], oy = cam.position[1], oz = cam.position[2];
+  const dx = pt[0] - ox, dy = pt[1] - oy, dz = pt[2] - oz;
+  const rayMinX = Math.min(ox, pt[0]) - 1e-4, rayMaxX = Math.max(ox, pt[0]) + 1e-4;
+  const rayMinY = Math.min(oy, pt[1]) - 1e-4, rayMaxY = Math.max(oy, pt[1]) + 1e-4;
+  const rayMinZ = Math.min(oz, pt[2]) - 1e-4, rayMaxZ = Math.max(oz, pt[2]) + 1e-4;
+
+  for (const oc of occluders) {
+    if (oc.maxX < rayMinX || oc.minX > rayMaxX || oc.maxY < rayMinY || oc.minY > rayMaxY || oc.maxZ < rayMinZ || oc.minZ > rayMaxZ) {
+      continue;
+    }
+    const n = oc.normal;
+    const denom = n[0] * dx + n[1] * dy + n[2] * dz;
+    if (Math.abs(denom) < 1e-6) continue;
+    const p0 = oc.pts[0];
+    const t = ((p0[0] - ox) * n[0] + (p0[1] - oy) * n[1] + (p0[2] - oz) * n[2]) / denom;
+    if (t <= 0.001 || t >= 0.992) continue;
+    const hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
+    if (hx < oc.minX - 1e-4 || hx > oc.maxX + 1e-4 || hy < oc.minY - 1e-4 || hy > oc.maxY + 1e-4 || hz < oc.minZ - 1e-4 || hz > oc.maxZ + 1e-4) {
+      continue;
+    }
+    const i1 = oc.drop === 0 ? 1 : 0;
+    const i2 = oc.drop === 2 ? 1 : 2;
+    const hp = [hx, hy, hz];
+    const h1 = hp[i1], h2 = hp[i2];
+    let sign = 0;
+    let inside = true;
+    const pts = oc.pts;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const cr = (b[i1] - a[i1]) * (h2 - a[i2]) - (b[i2] - a[i2]) * (h1 - a[i1]);
+      if (Math.abs(cr) < 1e-6) continue;
+      const s = cr > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (s !== sign) {
+        inside = false;
+        break;
+      }
+    }
+    if (inside) return true;
+  }
+  return false;
+}
+
 /** Vẽ dim 3D nằm ngang (đường dim + chữ nằm trên mặt phẳng ngang, chiếu phối cảnh theo camera). */
-function drawWallTopDims(ctx, cam, items) {
+function drawWallTopDims(ctx, cam, items, polys) {
   const dims = buildWallDims3D(items);
-  drawDimGroup3D(ctx, cam, dims, state.settings.dimColor || '#d92d20');
-  drawDimGroup3D(ctx, cam, dims.alt, state.settings.dimColor2 || '#2563eb');
+  const occluders = state.viewMode === 'top' ? buildOccluderList(polys) : null;
+  drawDimGroup3D(ctx, cam, dims, state.settings.dimColor || '#d92d20', occluders);
+  drawDimGroup3D(ctx, cam, dims.alt, state.settings.dimColor2 || '#2563eb', occluders);
 }
 
 /** Vẽ một nhóm dim 3D (đường, đầu mút đặc, chữ nằm phẳng) bằng một màu. */
-function drawDimGroup3D(ctx, cam, dims, color) {
+function drawDimGroup3D(ctx, cam, dims, color, occluders = null) {
   if (!dims.lines.length) return;
   const limit = cam.camDist - NEAR;
   const proj = (p) => {
@@ -2224,16 +2293,35 @@ function drawDimGroup3D(ctx, cam, dims, color) {
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (const [a, b] of dims.lines) {
-    const pa = proj(a);
-    const pb = proj(b);
-    if (!pa || !pb) continue;
-    ctx.moveTo(pa[0], pa[1]);
-    ctx.lineTo(pb[0], pb[1]);
+    if (!occluders) {
+      const pa = proj(a);
+      const pb = proj(b);
+      if (!pa || !pb) continue;
+      ctx.moveTo(pa[0], pa[1]);
+      ctx.lineTo(pb[0], pb[1]);
+      continue;
+    }
+    const steps = 10;
+    for (let i = 0; i < steps; i++) {
+      const t0 = i / steps;
+      const t1 = (i + 1) / steps;
+      const tm = (t0 + t1) / 2;
+      const pm = [a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm, a[2] + (b[2] - a[2]) * tm];
+      if (isPointOccluded3D(pm, cam, occluders)) continue;
+      const p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, a[2] + (b[2] - a[2]) * t0];
+      const p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1, a[2] + (b[2] - a[2]) * t1];
+      const pa = proj(p0);
+      const pb = proj(p1);
+      if (!pa || !pb) continue;
+      ctx.moveTo(pa[0], pa[1]);
+      ctx.lineTo(pb[0], pb[1]);
+    }
   }
   ctx.stroke();
 
   // Đầu mút đặc (chấm tròn / mũi tên)
   for (const poly of dims.fills || []) {
+    if (occluders && poly[0] && isPointOccluded3D(poly[0], cam, occluders)) continue;
     const pts = poly.map(proj);
     if (pts.some((q) => !q)) continue;
     ctx.beginPath();
@@ -2248,6 +2336,7 @@ function drawDimGroup3D(ctx, cam, dims, color) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const tx of dims.texts) {
+    if (occluders && isPointOccluded3D(tx.pos, cam, occluders)) continue;
     const h = tx.height;
     const o = proj(tx.pos);
     const ex = proj(tx.pos.map((v, i) => v + tx.dir[i] * h));
@@ -2641,7 +2730,7 @@ export function drawTop3DView(ctx, viewport, items) {
     : center;
 
   const planSpan = Math.max(maxX - minX, maxY - minY, 4);
-  const baseCamDist = planSpan * 2.0 + defaultWallH * 2;
+  const baseCamDist = isTopView ? planSpan * 3.2 + defaultWallH * 3 : planSpan * 2.0 + defaultWallH * 2;
   const topFactor = Math.max(0.5, Math.min(2.5, (state.settings?.topViewScale ?? 100) / 100));
   const camDist = isTopView ? Math.max(defaultWallH * 1.25, baseCamDist / topFactor) : baseCamDist;
   const rawView = state.view3d || { ...VIEW3D_DEFAULT };
@@ -2677,7 +2766,7 @@ export function drawTop3DView(ctx, viewport, items) {
   if (glCanvas) ctx.drawImage(glCanvas, 0, 0, width, height);
   else renderWithCanvas2D(ctx, scene, cam);
 
-  if (state.settings.showDims !== false) drawWallTopDims(ctx, cam, items);
+  if (state.settings.showDims !== false) drawWallTopDims(ctx, cam, items, scene.polys);
   if (state.blockDraft) drawBlockDraft3D(ctx, cam);
   // Model đang chọn: khung bao; model gắn tường thêm dim khoảng cách (click số để nhập)
   const sel = state.selected;

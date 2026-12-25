@@ -130,7 +130,8 @@ function strokeWallOutline(ctx, walls, scale, selectedIndex) {
   const solid = state.settings.wallHatch === 'solid';
   if (solid && selectedIndex < 0) return;
   ctx.save();
-  ctx.lineWidth = 1.4 / scale;
+  const edgePx = Math.max(0.5, Math.min(4, (state.settings.modelEdgePt ?? 1) * (4 / 3)));
+  ctx.lineWidth = edgePx / scale;
   ctx.lineCap = 'round';
   for (const { start, end, indices } of getWallPlanOutline(walls)) {
     const active = indices.has(selectedIndex);
@@ -1806,6 +1807,13 @@ export function draw() {
   if (viewMode === '3d' || viewMode === 'top') {
     state.elevationDimHitboxes = [];
     drawTop3DView(ctx, viewport, items);
+    if (viewMode === 'top') {
+      ctx.save();
+      ctx.translate(...viewport.origin);
+      ctx.scale(viewport.scale, viewport.scale);
+      drawPreview(ctx, viewport.scale);
+      ctx.restore();
+    }
     drawElevationMinimap(null, items);
     return;
   }

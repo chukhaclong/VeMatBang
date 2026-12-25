@@ -37,6 +37,7 @@ import {
   resolveWallBlock,
   getWallSideBumpDepth,
   wallHasBlocksOnSide,
+  snapWallSegmentToExistingFaces,
   snapWindowToWall,
 } from '../core/geometry.js';
 import { getItemLayer, getModelConfig, isCustomModelKey, isLayerVisible, isModelVisibleInView } from '../core/modelCatalog.js';
@@ -975,7 +976,7 @@ function drawAxisGuide(ctx, start, dir, scale) {
   ctx.restore();
 }
 
-function resolveWallPreviewEnd(start, hover, lockedDir) {
+function resolveWallPreviewSegment(start, hover, lockedDir) {
   const rawSize = $('distance')?.value;
   const typed = state.hasTypedSize
     ? getPreviewSize('wall', rawSize, state.settings.unit)
@@ -983,12 +984,21 @@ function resolveWallPreviewEnd(start, hover, lockedDir) {
   const dir = lockedDir || getDirectionVector(start, hover);
 
   if (typed && dir) {
-    return [start[0] + dir[0] * typed.length, start[1] + dir[1] * typed.length];
+    const roughEnd = [start[0] + dir[0] * typed.length, start[1] + dir[1] * typed.length];
+    const { start: s0 } = snapWallSegmentToExistingFaces(
+      state.items,
+      start,
+      roughEnd,
+      state.settings.wallThickness,
+      { snapEnd: false }
+    );
+    const e0 = [s0[0] + dir[0] * typed.length, s0[1] + dir[1] * typed.length];
+    return snapWallSegmentToExistingFaces(state.items, s0, e0, state.settings.wallThickness);
   }
-  if (lockedDir && hover) {
-    return projectPointOnRay(start, hover, lockedDir);
-  }
-  return hover || start;
+
+  const rawEnd =
+    lockedDir && hover ? projectPointOnRay(start, hover, lockedDir) : hover || start;
+  return snapWallSegmentToExistingFaces(state.items, start, rawEnd, state.settings.wallThickness);
 }
 
 function drawObjectSnapMarker(ctx, vertex, scale) {
@@ -1286,8 +1296,8 @@ function drawPreview(ctx, scale) {
   drawAxisGuide(ctx, start, lockedDir, scale);
 
   if (mode === 'wall') {
-    const end = resolveWallPreviewEnd(start, hover, lockedDir);
-    drawWallPreview(ctx, start, end, scale);
+    const preview = resolveWallPreviewSegment(start, hover, lockedDir);
+    drawWallPreview(ctx, preview.start, preview.end, scale);
     return;
   }
 

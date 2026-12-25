@@ -127,8 +127,8 @@ function handleWallClick(point) {
     : point;
 
   try {
-    addWall(state.start, end);
-    state.start = end;
+    const placed = addWall(state.start, end);
+    state.start = placed.end;
     state.lockedDir = null;
     state.hasTypedSize = false;
     syncDirectionButtons();

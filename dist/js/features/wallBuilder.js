@@ -17,6 +17,7 @@ import {
   parseDrawingSize,
   projectElevationScene,
   snapDoorToWall,
+  snapWallSegmentToExistingFaces,
   snapWindowToWall,
 } from '../core/geometry.js';
 import { commitChange } from '../core/history.js';
@@ -28,7 +29,13 @@ import { getConstructionItemMeta, isConstructionMode } from './constructionLibra
 
 /** Thêm một đoạn tường từ tọa độ `from` tới `to` theo chế độ Ngoài/Trong hiện tại. */
 export function addWall(from, to, align = state.wallAlign) {
-  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const { start: snappedFrom, end: snappedTo } = snapWallSegmentToExistingFaces(
+    state.items,
+    from,
+    to,
+    state.settings.wallThickness
+  );
+  const length = Math.hypot(snappedTo[0] - snappedFrom[0], snappedTo[1] - snappedFrom[1]);
   if (length < 0.001) {
     throw Error('Hai đầu tường phải khác nhau.');
   }
@@ -37,16 +44,17 @@ export function addWall(from, to, align = state.wallAlign) {
     ...state.items,
     {
       type: 'wall',
-      x: from[0],
-      y: from[1],
-      a: to[0],
-      b: to[1],
+      x: snappedFrom[0],
+      y: snappedFrom[1],
+      a: snappedTo[0],
+      b: snappedTo[1],
       align,
       thickness: state.settings.wallThickness,
     },
   ]);
   const tag = align === 'inner' ? 'Tr' : 'Ng';
   setNotice(`Đã thêm tường (${tag}) ${formatLength(length, state.settings)}.`);
+  return { start: snappedFrom, end: snappedTo };
 }
 
 export function toggleFreehandWall() {
@@ -352,12 +360,23 @@ export function confirmDrawing() {
       return false;
     }
 
-    const to = [
+    const roughTo = [
       state.start[0] + activeDir[0] * size.length,
       state.start[1] + activeDir[1] * size.length,
     ];
-    addWall(state.start, to);
-    state.start = to;
+    const { start: snappedStart } = snapWallSegmentToExistingFaces(
+      state.items,
+      state.start,
+      roughTo,
+      state.settings.wallThickness,
+      { snapEnd: false }
+    );
+    const to = [
+      snappedStart[0] + activeDir[0] * size.length,
+      snappedStart[1] + activeDir[1] * size.length,
+    ];
+    const placed = addWall(snappedStart, to);
+    state.start = placed.end;
     state.lockedDir = null;
     state.hasTypedSize = false;
     syncDirectionButtons();

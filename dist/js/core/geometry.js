@@ -601,7 +601,13 @@ export function connectFreehandWall(items, start, end, reach = 0.6) {
       if (!best || d < best.d) best = { d, t, k, i, wl };
     });
     if (!best) continue;
-    const p = [start[0] + ux * best.t, start[1] + uy * best.t];
+    let p = [start[0] + ux * best.t, start[1] + uy * best.t];
+    // Nếu nối vào thân tường có sẵn (giao chữ T), đặt đầu tường lên bề mặt tường cùng bên vẽ
+    if (best.k > 0.015 && best.k < best.wl - 0.015) {
+      const w = items[best.i];
+      const otherPt = which === 'start' ? result.end : result.start;
+      p = projectRayOntoWallNearFace(p, [ux, uy], otherPt, w, WALL_THICKNESS) || p;
+    }
     result[which] = p;
     // Tường có sẵn chưa chạm tới góc: kéo dài đầu gần nhất của nó tới giao điểm
     if (best.k < 0 || best.k > best.wl) {
@@ -612,6 +618,91 @@ export function connectFreehandWall(items, start, end, reach = 0.6) {
     }
   }
   return { ...result, items: next };
+}
+
+function getWallOffsetBounds(wall, defaultThickness = WALL_THICKNESS) {
+  const t = wall.thickness ?? defaultThickness;
+  if (wall.align === 'outer') return [-t, 0];
+  if (wall.align === 'inner') return [0, t];
+  return [-t / 2, t / 2];
+}
+
+function projectRayOntoWallNearFace(pt, rayDir, otherPt, wall, defaultThickness = WALL_THICKNESS) {
+  const wdx = wall.a - wall.x;
+  const wdy = wall.b - wall.y;
+  const wl = Math.hypot(wdx, wdy);
+  if (wl < 1e-6) return null;
+  const wu = [wdx / wl, wdy / wl];
+  const wn = [-wu[1], wu[0]];
+  const denom = rayDir[0] * wn[0] + rayDir[1] * wn[1];
+  if (Math.abs(denom) < 0.25) return null;
+
+  const [minOff, maxOff] = getWallOffsetBounds(wall, defaultThickness);
+  const nMid = (minOff + maxOff) / 2;
+  const nOther = (otherPt[0] - wall.x) * wn[0] + (otherPt[1] - wall.y) * wn[1];
+  const targetOff = nOther >= nMid ? maxOff : minOff;
+  const nPt = (pt[0] - wall.x) * wn[0] + (pt[1] - wall.y) * wn[1];
+  const s = (targetOff - nPt) / denom;
+  return [pt[0] + rayDir[0] * s, pt[1] + rayDir[1] * s];
+}
+
+/**
+ * Khi vẽ tường nối chữ T vào thân tường đã có, hiệu chỉnh đầu chạm về đúng bề mặt tường
+ * cùng bên vẽ thay vì dính vào tim tường hay bề mặt đối diện.
+ */
+export function snapWallSegmentToExistingFaces(
+  items,
+  start,
+  end,
+  defaultThickness = WALL_THICKNESS,
+  { snapStart = true, snapEnd = true } = {}
+) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return { start: [...start], end: [...end] };
+  const u = [dx / len, dy / len];
+
+  const adjustEndpoint = (pt, otherPt) => {
+    let bestPt = pt;
+    let bestDist = Infinity;
+    for (const w of items) {
+      if (w.type !== 'wall') continue;
+      const wdx = w.a - w.x;
+      const wdy = w.b - w.y;
+      const wl = Math.hypot(wdx, wdy);
+      if (wl < 1e-6) continue;
+      const wu = [wdx / wl, wdy / wl];
+      const wn = [-wu[1], wu[0]];
+      if (Math.abs(u[0] * wn[0] + u[1] * wn[1]) < 0.25) continue;
+
+      const uPt = (pt[0] - w.x) * wu[0] + (pt[1] - w.y) * wu[1];
+      if (uPt <= 0.015 || uPt >= wl - 0.015) continue;
+
+      const [minOff, maxOff] = getWallOffsetBounds(w, defaultThickness);
+      const nPt = (pt[0] - w.x) * wn[0] + (pt[1] - w.y) * wn[1];
+      const tol = 0.02;
+      if (nPt < minOff - tol || nPt > maxOff + tol) continue;
+
+      const nOther = (otherPt[0] - w.x) * wn[0] + (otherPt[1] - w.y) * wn[1];
+      if (nOther >= minOff - 1e-4 && nOther <= maxOff + 1e-4) continue;
+
+      const snapped = projectRayOntoWallNearFace(pt, u, otherPt, w, defaultThickness);
+      if (!snapped) continue;
+      const d = Math.hypot(snapped[0] - pt[0], snapped[1] - pt[1]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = snapped;
+      }
+    }
+    return bestPt;
+  };
+
+  let nextStart = [...start];
+  let nextEnd = [...end];
+  if (snapStart) nextStart = adjustEndpoint(nextStart, nextEnd);
+  if (snapEnd) nextEnd = adjustEndpoint(nextEnd, nextStart);
+  return { start: nextStart, end: nextEnd };
 }
 
 /**
@@ -1426,6 +1517,9 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
   // 1. Bắt điểm theo tất cả các góc tường tự hoàn thiện (góc vát nối + mép tường)
   for (const w of miteredWalls) {
     for (const corner of w.corners) checkVertex(corner);
+    // Trung điểm của 2 bề mặt tường (không bắt vào tim tường)
+    checkVertex([(w.corners[0][0] + w.corners[1][0]) / 2, (w.corners[0][1] + w.corners[1][1]) / 2]);
+    checkVertex([(w.corners[2][0] + w.corners[3][0]) / 2, (w.corners[2][1] + w.corners[3][1]) / 2]);
     for (let i = 0; i < 4; i++) {
       const edgePt = closestPointOnSegment(point, w.corners[i], w.corners[(i + 1) % 4]);
       const dist = Math.hypot(edgePt[0] - point[0], edgePt[1] - point[1]);
@@ -1440,7 +1534,6 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
     if (item.type === 'wall') {
       checkVertex([item.x, item.y]);
       checkVertex([item.a, item.b]);
-      checkVertex([(item.x + item.a) / 2, (item.y + item.b) / 2]);
       const poly = getWallCorners(
         item.x,
         item.y,
@@ -2010,6 +2103,20 @@ function getWallDimTrimRangeAuto(wallItem, items, defaultThickness = WALL_THICKN
 
     if (startDist <= eps) touchesStart = true;
     if (endDist <= eps) touchesEnd = true;
+
+    // Giao chữ T: đầu tường nằm trên bề mặt hoặc bên trong thân tường `other`
+    if (!touchesStart || !touchesEnd) {
+      const owu = [odx / olen, ody / olen];
+      const own = [-owu[1], owu[0]];
+      const [oMinOff, oMaxOff] = getWallOffsetBounds(other, defaultThickness);
+      const isPointOnOther = (px, py) => {
+        const ou = (px - other.x) * owu[0] + (py - other.y) * owu[1];
+        const on = (px - other.x) * own[0] + (py - other.y) * own[1];
+        return ou >= -eps && ou <= olen + eps && on >= oMinOff - eps && on <= oMaxOff + eps;
+      };
+      if (!touchesStart && isPointOnOther(wallItem.x, wallItem.y)) touchesStart = true;
+      if (!touchesEnd && isPointOnOther(wallItem.a, wallItem.b)) touchesEnd = true;
+    }
 
     if (touchesStart && minU <= eps && maxU > trimStart && maxU < len * 0.45) {
       trimStart = maxU;

@@ -735,8 +735,8 @@ export function renderItem(ctx, item, scale, active = false, items = []) {
 
   ctx.save();
   ctx.translate(item.x, item.y);
-  const edgeScale = Math.max(0.5, Math.min(2.5, (state.settings.modelEdgeStrength ?? 100) / 100));
-  ctx.lineWidth = (1.35 * edgeScale) / scale;
+  const edgePx = Math.max(0.5, Math.min(4, (state.settings.modelEdgePt ?? 1) * (4 / 3)));
+  ctx.lineWidth = edgePx / scale;
   ctx.strokeStyle = active ? COLORS.strokeActive : COLORS.strokeDefault;
   ctx.fillStyle = active ? COLORS.textActive : COLORS.textDefault;
 

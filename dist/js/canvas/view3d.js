@@ -196,10 +196,9 @@ function lerp2(a, b, t) {
 }
 
 
-/** Màu nét cạnh (RGBA 0..1) suy ra từ vật liệu: tối hơn màu mặt, chỉnh độ rõ theo modelEdgeStrength. */
+/** Màu nét cạnh (RGBA 0..1) suy ra từ vật liệu: tối hơn màu mặt. */
 function edgeColorOf(m) {
-  const strength = Math.max(0.5, Math.min(2.5, (state.settings?.modelEdgeStrength ?? 100) / 100));
-  const k = Math.max(0.05, (m.edge * 0.8) / strength) / 255;
+  const k = (m.edge * 0.8) / 255;
   return [m.rgb[0] * k, m.rgb[1] * k, m.rgb[2] * k, 1];
 }
 
@@ -1398,7 +1397,7 @@ function renderWithCanvas2D(ctx, scene, cam) {
   list.sort((a, b) => b.depth - a.depth);
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 0.8;
+  ctx.lineWidth = Math.max(0.5, Math.min(4, (state.settings?.modelEdgePt ?? 1) * (4 / 3)));
   for (const f of list) {
     ctx.beginPath();
     fillPolygon(ctx, f.screen);
@@ -1462,8 +1461,30 @@ export function buildWallDims3D(items) {
       const gap = bodyOffset + Math.max(0, settings.dimOffset ?? 0) + getWallSideBumpDepth(wall, planItems, sign, defaultThickness);
       const tier1 = gap + 0.25 + (wall.dimOffsetAdj?.[sign] ?? 0);
       const extOver = 0.05;
-      // Top View: dim bên trong tường / khối model để ở chân tường (z=0.02), ngoài tường để trên trần
-      const z = isTopView && sign !== baseSign ? 0.02 : (wall.height ?? defaultWallH) + 0.002;
+      // Top View: ngoài tổng thể tường để trên nóc, trong (phần còn lại) để dưới sàn
+      const rayStart = [
+        (wall.x + wall.a) / 2 + nx * (bodyOffset + 0.05),
+        (wall.y + wall.b) / 2 + ny * (bodyOffset + 0.05),
+      ];
+      let hitsOtherWall = false;
+      for (const ow of planItems) {
+        if (ow.type !== 'wall') continue;
+        // Không tính các đoạn tường cùng nằm trong nhóm nối thẳng với `wall`
+        if (group.memberIndices.includes(planItems.indexOf(ow))) continue;
+        const odx = ow.a - ow.x;
+        const ody = ow.b - ow.y;
+        const den = nx * ody - ny * odx;
+        if (Math.abs(den) < 1e-6) continue;
+        const qx = ow.x - rayStart[0];
+        const qy = ow.y - rayStart[1];
+        const tHit = (qx * ody - qy * odx) / den;
+        const uHit = (qx * ny - qy * nx) / den;
+        if (tHit > 0.02 && uHit >= -0.05 && uHit <= 1.05) {
+          hitsOtherWall = true;
+          break;
+        }
+      }
+      const z = isTopView && hitsOtherWall ? 0.02 : (wall.height ?? defaultWallH) + 0.002;
       const P = (s, d) => [wall.x + ux * s + nx * d, wall.y + uy * s + ny * d, z];
       // Điểm theo hệ cục bộ của đầu mút: a dọc tường, b theo pháp tuyến "màn hình" (-uy, ux) như renderer 2D
       const L = (p, a, b) => [p[0] + ux * a - uy * b, p[1] + uy * a + ux * b, z];

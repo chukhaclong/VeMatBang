@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = {
   wallThickness: 0.15,
   wallHeight: 2.7,
   topViewScale: 100,
-  modelEdgeStrength: 100,
+  modelEdgePt: 1,
   dimOffset: 0.06,
   dimEndpoint: 'slash',
   dimAlignToLine: true,

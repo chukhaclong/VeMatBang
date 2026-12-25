@@ -452,12 +452,12 @@ function applySettingsToDom() {
     const out = $('top-view-scale-value');
     if (out) out.textContent = `${val}%`;
   }
-  const edgeStrengthEl = $('model-edge-strength');
-  if (edgeStrengthEl) {
-    const val = s.modelEdgeStrength ?? 100;
-    edgeStrengthEl.value = String(val);
-    const out = $('model-edge-strength-value');
-    if (out) out.textContent = `${val}%`;
+  const edgePtEl = $('model-edge-pt');
+  if (edgePtEl) {
+    const val = s.modelEdgePt ?? 1;
+    edgePtEl.value = String(val);
+    const out = $('model-edge-pt-value');
+    if (out) out.textContent = `${val} pt`;
   }
   $('dim-endpoint').value = s.dimEndpoint;
   $('dim-align-line').checked = s.dimAlignToLine;
@@ -633,16 +633,16 @@ export function initSettings() {
     topViewScaleEl.oninput = onTopScale;
     topViewScaleEl.onchange = onTopScale;
   }
-  const edgeStrengthEl = $('model-edge-strength');
-  if (edgeStrengthEl) {
-    const onEdgeStrength = (e) => {
+  const edgePtEl = $('model-edge-pt');
+  if (edgePtEl) {
+    const onEdgePt = (e) => {
       const val = Number(e.target.value);
-      const out = $('model-edge-strength-value');
-      if (out) out.textContent = `${val}%`;
-      updateSetting({ modelEdgeStrength: val });
+      const out = $('model-edge-pt-value');
+      if (out) out.textContent = `${val} pt`;
+      updateSetting({ modelEdgePt: val });
     };
-    edgeStrengthEl.oninput = onEdgeStrength;
-    edgeStrengthEl.onchange = onEdgeStrength;
+    edgePtEl.oninput = onEdgePt;
+    edgePtEl.onchange = onEdgePt;
   }
   $('wall-thickness').onchange = (e) => {
     const raw = Number(e.target.value);

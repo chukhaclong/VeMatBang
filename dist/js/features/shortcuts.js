@@ -126,6 +126,17 @@ function handleKeyDown(event) {
       return;
     }
   }
+  if (plainTab && state.viewMode === 'plan' && state.mode === 'door') {
+    event.preventDefault();
+    state.doorSwing = state.doorSwing === 'outward' ? 'inward' : 'outward';
+    setNotice(
+      state.doorSwing === 'outward'
+        ? 'Cửa đi: Mở ra ngoài (Tab để đổi hướng mở cánh).'
+        : 'Cửa đi: Mở vào trong (Tab để đổi hướng mở cánh).'
+    );
+    draw();
+    return;
+  }
   if (plainTab && state.viewMode === 'plan' && ['stairs', 'column'].includes(state.mode)) {
     event.preventDefault();
     setMode(state.mode === 'stairs' ? 'column' : 'stairs');

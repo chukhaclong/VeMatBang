@@ -114,6 +114,13 @@ function getModeHint(mode) {
     const tag = state.wallAlign === 'inner' ? 'Trong (Tr)' : 'Ngoài (Ng)';
     return `Tường [${tag} · Tab đổi Ng / Tr]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
   }
+  if (mode === 'window' && state.viewMode === 'plan') {
+    return 'Cửa sổ: chạm vào tường để đặt trực tiếp (tự nhận góc tường).';
+  }
+  if (mode === 'door' && state.viewMode === 'plan') {
+    const swingText = state.doorSwing === 'outward' ? 'Mở ra ngoài' : 'Mở vào trong';
+    return `Cửa đi [${swingText} · Tab đổi hướng mở cánh]: chạm vào tường để đặt trực tiếp.`;
+  }
   if (mode === 'column') return 'Chạm vào tường để đánh dấu cột. Tab để vẽ cầu thang.';
   if (mode === 'stairs' && state.viewMode === 'plan') return 'Vẽ cầu thang. Tab để chuyển sang đánh dấu cột.';
   if (mode === 'select') return 'Chọn một đối tượng để thao tác hoặc xóa.';

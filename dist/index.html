@@ -252,13 +252,17 @@
           <label for="keypad-opacity">Độ hiển thị bảng số khi rảnh <output id="keypad-opacity-value" for="keypad-opacity">50%</output></label>
           <input id="keypad-opacity" type="range" min="10" max="100" value="50">
         </div>
+        <div class="setting-row">
+          <label for="model-edge-strength">Độ rõ nét bao &amp; giao model <output id="model-edge-strength-value" for="model-edge-strength">100%</output></label>
+          <input id="model-edge-strength" type="range" min="50" max="200" step="10" value="100">
+        </div>
         <h3>Lưới</h3>
         <label class="check">
           <input type="checkbox" id="show-grid" checked>
           Bật lưới
         </label>
         <label class="check">
-          <input type="checkbox" id="snap" checked>
+          <input type="checkbox" id="snap">
           Bật snap lưới (nhảy theo khoảng cách lưới)
         </label>
 
@@ -321,6 +325,11 @@
         <div class="setting-row">
           <label id="wall-height-label" for="wall-height">Chiều cao tường mặc định (m)</label>
           <input id="wall-height" type="number" step="any" min="0.5" value="3">
+        </div>
+
+        <div class="setting-row">
+          <label for="top-view-scale">Độ mở nhìn tường Top View <output id="top-view-scale-value" for="top-view-scale">100%</output></label>
+          <input id="top-view-scale" type="range" min="50" max="250" step="10" value="100">
         </div>
       </div>
 

@@ -37,6 +37,7 @@ import {
   resolveWallBlock,
   getWallSideBumpDepth,
   wallHasBlocksOnSide,
+  snapDoorToWall,
   snapWallSegmentToExistingFaces,
   snapWindowToWall,
 } from '../core/geometry.js';
@@ -733,7 +734,8 @@ export function renderItem(ctx, item, scale, active = false, items = []) {
 
   ctx.save();
   ctx.translate(item.x, item.y);
-  ctx.lineWidth = 1.35 / scale;
+  const edgeScale = Math.max(0.5, Math.min(2.5, (state.settings.modelEdgeStrength ?? 100) / 100));
+  ctx.lineWidth = (1.35 * edgeScale) / scale;
   ctx.strokeStyle = active ? COLORS.strokeActive : COLORS.strokeDefault;
   ctx.fillStyle = active ? COLORS.textActive : COLORS.textDefault;
 
@@ -1287,7 +1289,14 @@ function drawPreview(ctx, scale) {
       drawWallAlignBadge(ctx, hover[0], hover[1], state.wallAlign, scale);
     } else if (hover && isSymbol) {
       ctx.globalAlpha = 0.6;
-      renderItem(ctx, buildPreviewItem(hover[0], hover[1], 0), scale, true, state.items);
+      let previewItem = buildPreviewItem(hover[0], hover[1], 0);
+      if (mode === 'window') {
+        previewItem = snapWindowToWall(previewItem, hover, items, state.settings.wallThickness, 1.5);
+      } else if (mode === 'door') {
+        const swing = state.doorSwing === 'outward' ? 'outward' : 'inward';
+        previewItem = snapDoorToWall(previewItem, hover, items, swing, state.settings.wallThickness, 1.5);
+      }
+      renderItem(ctx, previewItem, scale, true, state.items);
     }
     return;
   }

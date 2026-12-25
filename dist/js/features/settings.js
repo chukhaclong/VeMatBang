@@ -445,6 +445,20 @@ function applySettingsToDom() {
   $('decimals').value = String(s.decimals);
 
   $('wall-hatch').value = s.wallHatch;
+  const topViewScaleEl = $('top-view-scale');
+  if (topViewScaleEl) {
+    const val = s.topViewScale ?? 100;
+    topViewScaleEl.value = String(val);
+    const out = $('top-view-scale-value');
+    if (out) out.textContent = `${val}%`;
+  }
+  const edgeStrengthEl = $('model-edge-strength');
+  if (edgeStrengthEl) {
+    const val = s.modelEdgeStrength ?? 100;
+    edgeStrengthEl.value = String(val);
+    const out = $('model-edge-strength-value');
+    if (out) out.textContent = `${val}%`;
+  }
   $('dim-endpoint').value = s.dimEndpoint;
   $('dim-align-line').checked = s.dimAlignToLine;
   $('dim-text-pos').value = s.dimTextPos;
@@ -608,6 +622,28 @@ export function initSettings() {
 
   // Tab Tường
   $('wall-hatch').onchange = (e) => updateSetting({ wallHatch: e.target.value });
+  const topViewScaleEl = $('top-view-scale');
+  if (topViewScaleEl) {
+    const onTopScale = (e) => {
+      const val = Number(e.target.value);
+      const out = $('top-view-scale-value');
+      if (out) out.textContent = `${val}%`;
+      updateSetting({ topViewScale: val });
+    };
+    topViewScaleEl.oninput = onTopScale;
+    topViewScaleEl.onchange = onTopScale;
+  }
+  const edgeStrengthEl = $('model-edge-strength');
+  if (edgeStrengthEl) {
+    const onEdgeStrength = (e) => {
+      const val = Number(e.target.value);
+      const out = $('model-edge-strength-value');
+      if (out) out.textContent = `${val}%`;
+      updateSetting({ modelEdgeStrength: val });
+    };
+    edgeStrengthEl.oninput = onEdgeStrength;
+    edgeStrengthEl.onchange = onEdgeStrength;
+  }
   $('wall-thickness').onchange = (e) => {
     const raw = Number(e.target.value);
     const meters = unitToMeters(raw, state.settings.unit);

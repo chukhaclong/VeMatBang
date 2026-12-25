@@ -195,9 +195,10 @@ function lerp2(a, b, t) {
 }
 
 
-/** Màu nét cạnh (RGBA 0..1) suy ra từ vật liệu: tối hơn màu mặt. */
+/** Màu nét cạnh (RGBA 0..1) suy ra từ vật liệu: tối hơn màu mặt, chỉnh độ rõ theo modelEdgeStrength. */
 function edgeColorOf(m) {
-  const k = (m.edge * 0.8) / 255;
+  const strength = Math.max(0.5, Math.min(2.5, (state.settings?.modelEdgeStrength ?? 100) / 100));
+  const k = Math.max(0.05, (m.edge * 0.8) / strength) / 255;
   return [m.rgb[0] * k, m.rgb[1] * k, m.rgb[2] * k, 1];
 }
 
@@ -2615,7 +2616,9 @@ export function drawTop3DView(ctx, viewport, items) {
     : center;
 
   const planSpan = Math.max(maxX - minX, maxY - minY, 4);
-  const camDist = planSpan * 2.0 + defaultWallH * 2;
+  const baseCamDist = planSpan * 2.0 + defaultWallH * 2;
+  const topFactor = Math.max(0.5, Math.min(2.5, (state.settings?.topViewScale ?? 100) / 100));
+  const camDist = isTopView ? Math.max(defaultWallH * 1.25, baseCamDist / topFactor) : baseCamDist;
   const rawView = state.view3d || { ...VIEW3D_DEFAULT };
   const view = isTopView ? { ...rawView, yaw: 0, pitch: 0 } : rawView;
   const cam = createCamera(camCenter, view.yaw, view.pitch, scale, screenCenter, camDist);

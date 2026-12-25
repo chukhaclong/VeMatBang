@@ -218,6 +218,34 @@ function handleModelClick(point) {
     return;
   }
 
+  // Cửa sổ & Cửa đi trên mặt bằng: chạm vào tường để đặt ngay (tự nhận góc tường; cửa đi ấn Tab đổi hướng mở cánh)
+  if (state.mode === 'window' || state.mode === 'door') {
+    let newItem = {
+      type: state.mode,
+      x: point[0],
+      y: point[1],
+      angle: 0,
+      w: size.w,
+      h: state.mode === 'window' ? state.settings.wallThickness : size.h,
+    };
+    if (state.mode === 'window') {
+      newItem = snapWindowToWall(newItem, point, state.items, state.settings.wallThickness, 1.5);
+    } else {
+      const swing = state.doorSwing === 'outward' ? 'outward' : 'inward';
+      newItem = snapDoorToWall(newItem, point, state.items, swing, state.settings.wallThickness, 1.5);
+    }
+    commitChange([...state.items, newItem]);
+    const wLabel = formatNumber(newItem.w, state.settings);
+    const hLabel = formatLength(newItem.h, state.settings);
+    const name = (MODES[state.mode] || 'cửa').toLowerCase();
+    setNotice(`Đã đặt ${name} (${wLabel} × ${hLabel}).`);
+    state.start = undefined;
+    state.lockedDir = null;
+    state.hasTypedSize = false;
+    syncDirectionButtons();
+    return;
+  }
+
   if (!state.start) {
     beginDrawingAt(
       point,

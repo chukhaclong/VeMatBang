@@ -128,12 +128,14 @@ function handleKeyDown(event) {
   }
   if (plainTab && state.viewMode === 'plan' && state.mode === 'door') {
     event.preventDefault();
-    state.doorSwing = state.doorSwing === 'outward' ? 'inward' : 'outward';
-    setNotice(
-      state.doorSwing === 'outward'
-        ? 'Cửa đi: Mở ra ngoài (Tab để đổi hướng mở cánh).'
-        : 'Cửa đi: Mở vào trong (Tab để đổi hướng mở cánh).'
-    );
+    state.doorSwingIndex = ((state.doorSwingIndex || 0) + 1) % 4;
+    const labels = [
+      'Cửa đi: Mở vào trong (bản lề trái) — Tab đổi 4 góc mở cánh.',
+      'Cửa đi: Mở vào trong (bản lề phải) — Tab đổi 4 góc mở cánh.',
+      'Cửa đi: Mở ra ngoài (bản lề trái) — Tab đổi 4 góc mở cánh.',
+      'Cửa đi: Mở ra ngoài (bản lề phải) — Tab đổi 4 góc mở cánh.',
+    ];
+    setNotice(labels[state.doorSwingIndex]);
     draw();
     return;
   }

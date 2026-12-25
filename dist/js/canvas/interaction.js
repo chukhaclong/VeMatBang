@@ -231,8 +231,10 @@ function handleModelClick(point) {
     if (state.mode === 'window') {
       newItem = snapWindowToWall(newItem, point, state.items, state.settings.wallThickness, 1.5);
     } else {
-      const swing = state.doorSwing === 'outward' ? 'outward' : 'inward';
-      newItem = snapDoorToWall(newItem, point, state.items, swing, state.settings.wallThickness, 1.5);
+      const swIdx = state.doorSwingIndex || 0;
+      const swing = swIdx >= 2 ? 'outward' : 'inward';
+      const hingeRight = swIdx % 2 === 1;
+      newItem = snapDoorToWall(newItem, point, state.items, swing, state.settings.wallThickness, 1.5, hingeRight);
     }
     commitChange([...state.items, newItem]);
     const wLabel = formatNumber(newItem.w, state.settings);

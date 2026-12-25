@@ -11,6 +11,7 @@
 
 import { COLORS } from '../core/config.js';
 import {
+  getCoplanarWallDimGroups,
   getItemSize,
   getMiteredWalls,
   getOutwardWallSign,
@@ -1437,8 +1438,10 @@ export function buildWallDims3D(items) {
     settings.dimTextPos === 'center' ? 0 : (settings.dimTextPos === 'inside' ? -1 : 1) * (0.06 + DIM_TEXT_H / 2);
   const tick = 0.05;
 
-  for (const wall of planItems) {
-    if (wall.type !== 'wall') continue;
+  const isTopView = state.viewMode === 'top';
+  const coplanarGroups = getCoplanarWallDimGroups(planItems, defaultThickness);
+  for (const group of coplanarGroups) {
+    const wall = group.wall;
     const dx = wall.a - wall.x;
     const dy = wall.b - wall.y;
     const len = Math.hypot(dx, dy);
@@ -1446,7 +1449,7 @@ export function buildWallDims3D(items) {
     const ux = dx / len;
     const uy = dy / len;
     // Dim của riêng tường này (đường chính mains dùng để phát hiện chồng dim với tường khác)
-    const wo = { wall, lines: [], texts: [], fills: [], mains: [], boxes: [] };
+    const wo = { wall: items[group.repIndex] || wall, lines: [], texts: [], fills: [], mains: [], boxes: [] };
     const baseSign = getOutwardWallSign(wall, planItems);
     const mainSign = wall.dimFlip ? -baseSign : baseSign;
     // Ghi dim cho một bên tường (sign); bên còn lại chỉ ghi khi có khối lồi / lõm ở bên đó
@@ -1459,7 +1462,8 @@ export function buildWallDims3D(items) {
       const gap = bodyOffset + Math.max(0, settings.dimOffset ?? 0) + getWallSideBumpDepth(wall, planItems, sign, defaultThickness);
       const tier1 = gap + 0.25 + (wall.dimOffsetAdj?.[sign] ?? 0);
       const extOver = 0.05;
-      const z = (wall.height ?? defaultWallH) + 0.002;
+      // Top View: dim bên trong tường / khối model để ở chân tường (z=0.02), ngoài tường để trên trần
+      const z = isTopView && sign !== baseSign ? 0.02 : (wall.height ?? defaultWallH) + 0.002;
       const P = (s, d) => [wall.x + ux * s + nx * d, wall.y + uy * s + ny * d, z];
       // Điểm theo hệ cục bộ của đầu mút: a dọc tường, b theo pháp tuyến "màn hình" (-uy, ux) như renderer 2D
       const L = (p, a, b) => [p[0] + ux * a - uy * b, p[1] + uy * a + ux * b, z];

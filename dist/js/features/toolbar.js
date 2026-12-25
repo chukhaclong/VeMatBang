@@ -118,8 +118,9 @@ function getModeHint(mode) {
     return 'Cửa sổ: chạm vào tường để đặt trực tiếp (tự nhận góc tường).';
   }
   if (mode === 'door' && state.viewMode === 'plan') {
-    const swingText = state.doorSwing === 'outward' ? 'Mở ra ngoài' : 'Mở vào trong';
-    return `Cửa đi [${swingText} · Tab đổi hướng mở cánh]: chạm vào tường để đặt trực tiếp.`;
+    const idx = state.doorSwingIndex || 0;
+    const labels = ['Vào trong · Trái', 'Vào trong · Phải', 'Ra ngoài · Trái', 'Ra ngoài · Phải'];
+    return `Cửa đi [${labels[idx]} · Tab đổi 4 góc mở cánh]: chạm vào tường để đặt trực tiếp.`;
   }
   if (mode === 'column') return 'Chạm vào tường để đánh dấu cột. Tab để vẽ cầu thang.';
   if (mode === 'stairs' && state.viewMode === 'plan') return 'Vẽ cầu thang. Tab để chuyển sang đánh dấu cột.';
@@ -433,7 +434,57 @@ export function stepDimOffset(dir) {
   } else if (item.type === 'wall') {
     const side = state.dimEditSide;
     const cur = item.dimOffsetAdj?.[side] ?? 0;
-    next = { ...item, dimOffsetAdj: { ...(item.dimOffsetAdj || {}), [side]: Math.max(-0.2, Math.round((cur + step) * 1000) / 1000) } };
+    let nextAdj = Math.max(-0.2, Math.round((cur + step) * 1000) / 1000);
+    let snappedLevel = false;
+    // Tự động bắt bằng mức dim của tường song song khác nếu khoảng cách đủ gần
+    const len = Math.hypot(item.a - item.x, item.b - item.y);
+    if (len > 1e-6) {
+      const ux = (item.a - item.x) / len;
+      const uy = (item.b - item.y) / len;
+      const nx = -uy * side;
+      const ny = ux * side;
+      const t = item.thickness ?? state.settings.wallThickness;
+      const isOpp = (item.align === 'outer' && side < 0) || (item.align === 'inner' && side > 0);
+      const bodyOff = isOpp ? t : item.align === 'center' || !item.align ? t / 2 : 0;
+      const gap = bodyOff + Math.max(0, state.settings.dimOffset ?? 0);
+      const baseLine = item.x * nx + item.y * ny + gap + 0.25;
+      const targetLine = baseLine + nextAdj;
+      let bestDiff = 0.065;
+      for (const other of state.items) {
+        if (other === item || other.type !== 'wall') continue;
+        const olen = Math.hypot(other.a - other.x, other.b - other.y);
+        if (olen < 1e-6) continue;
+        const oux = (other.a - other.x) / olen;
+        const ouy = (other.b - other.y) / olen;
+        if (Math.abs(oux * ux + ouy * uy) < 0.99) continue;
+        const ot = other.thickness ?? state.settings.wallThickness;
+        for (const ws of [-1, 1]) {
+          const onx = -ouy * ws;
+          const ony = oux * ws;
+          if (onx * nx + ony * ny < 0.99) continue;
+          const oOpp = (other.align === 'outer' && ws < 0) || (other.align === 'inner' && ws > 0);
+          const oBody = oOpp ? ot : other.align === 'center' || !other.align ? ot / 2 : 0;
+          const oGap = oBody + Math.max(0, state.settings.dimOffset ?? 0);
+          const oAdj = other.dimOffsetAdj?.[ws] ?? 0;
+          const oTier1 = other.x * nx + other.y * ny + oGap + 0.25 + oAdj;
+          for (const lvl of [oTier1, oTier1 + 0.28]) {
+            const diff = Math.abs(lvl - targetLine);
+            const candAdj = Math.round((lvl - baseLine) * 1000) / 1000;
+            if (diff < bestDiff && candAdj >= -0.2) {
+              bestDiff = diff;
+              nextAdj = candAdj;
+              snappedLevel = true;
+            }
+          }
+        }
+      }
+    }
+    next = { ...item, dimOffsetAdj: { ...(item.dimOffsetAdj || {}), [side]: nextAdj } };
+    if (snappedLevel) {
+      commitChange(state.items.map((it, i) => (i === idx ? next : it)), { keepSelected: true });
+      setNotice('Đã căn bằng mức dim với tường khác.');
+      return;
+    }
   } else return;
   commitChange(state.items.map((it, i) => (i === idx ? next : it)), { keepSelected: true });
   setNotice(dir > 0 ? 'Đã kéo dài chân dim.' : 'Đã rút ngắn chân dim.');
@@ -695,7 +746,7 @@ function syncTouchTab() {
   const touch = isTouchUI();
   const selected = state.items[state.selected];
   const canUseTab = state.dimEditMode ||
-    (['wall', 'stairs', 'column'].includes(state.mode) && state.viewMode === 'plan') ||
+    (['wall', 'door', 'stairs', 'column'].includes(state.mode) && state.viewMode === 'plan') ||
     (state.mode === 'select' && selected?.type === 'wall' && state.viewMode === 'plan') ||
     (['select', 'move'].includes(state.mode) && canRotateSelection());
   $('touch-tab').hidden = !touch || !canUseTab;
@@ -708,7 +759,7 @@ function syncTouchTab() {
 export function rotateSelectedClockwise() {
   const index = state.selected;
   const item = state.items[index];
-  if (!canRotateSelection()) return false;
+  if (!canRotateSelection() || item?.type === 'window') return false;
   if (item.type === 'door') {
     const next = { ...item, doorHingeRight: !item.doorHingeRight };
     if (item.doorHingeRight) {

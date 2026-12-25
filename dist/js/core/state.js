@@ -21,7 +21,7 @@ export const state = {
   hasTypedSize: false,
   snappedVertex: null,
   wallAlign: 'outer',
-  doorSwing: 'inward', // 'inward' (mở vào trong) | 'outward' (mở ra ngoài) khi đặt cửa đi
+  doorSwingIndex: 0, // 0..3: 4 góc mở cánh cửa đi khi nhấn Tab lúc đặt cửa
   // Chế độ "Cột" khi vẽ tường (Tab xoay vòng Ng → Tr → Cột): click lên tường để đánh dấu cột
   // Chế độ vẽ tay: kéo nét tự do, thả ra thành đoạn tường thẳng
   freehandMode: false,

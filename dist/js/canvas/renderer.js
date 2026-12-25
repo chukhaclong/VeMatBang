@@ -8,6 +8,7 @@ import { $ } from '../core/dom.js';
 import {
   clampElevationPlacement,
   directionToAngle,
+  getCoplanarWallDimGroups,
   getCardinalDirectionLetter,
   getDirectionVector,
   findColumnAt,
@@ -409,7 +410,7 @@ function drawWallDimsSide(ctx, wallItem, items, scale, sign, show = { seg: true,
   const totalDist = showSeg ? tier1Dist + 0.28 : tier1Dist;
 
   // Chân dim tổng (2 đầu) — để kéo đổi vị trí ở chế độ Sửa dim
-  const wallIndex = items.indexOf(wallItem);
+  const wallIndex = currentDimWall >= 0 ? currentDimWall : items.indexOf(wallItem);
   const handleDist = showTotal ? totalDist : tier1Dist;
   for (const [which, sv] of [['start', trimStart], ['end', trimEnd]]) {
     (state.dimHandles ||= []).push({
@@ -877,6 +878,8 @@ export function renderPlanItems(ctx, items, scale, selectedIndex = -1) {
       state.planDimSegs = [];
       state.dimHandles = [];
     }
+    const coplanarGroups = getCoplanarWallDimGroups(items, state.settings.wallThickness);
+    const groupByRep = new Map(coplanarGroups.map((g) => [g.repIndex, g.wall]));
     items.forEach((item, idx) => {
       if (item.type === 'dimension') {
         if (!isLayerVisible('Tường')) return;
@@ -901,6 +904,8 @@ export function renderPlanItems(ctx, items, scale, selectedIndex = -1) {
         return;
       }
       if (item.type !== 'wall') return;
+      const dimWall = groupByRep.get(idx);
+      if (!dimWall) return;
       const editing = state.dimEditMode && state.dimEditWall === idx;
       dimColorOverride = altWalls.has(item) ? state.settings.dimColor2 || '#2563eb' : null;
       currentDimWall = recordDims ? idx : -1;
@@ -909,10 +914,10 @@ export function renderPlanItems(ctx, items, scale, selectedIndex = -1) {
         // Xuất ảnh / bản in: không ghi chân dim
         const saved = state.dimHandles;
         state.dimHandles = [];
-        drawWallDimensions(ctx, item, items, scale);
+        drawWallDimensions(ctx, dimWall, items, scale);
         state.dimHandles = saved;
       } else {
-        drawWallDimensions(ctx, item, items, scale);
+        drawWallDimensions(ctx, dimWall, items, scale);
       }
       // Dim đang sửa: vẽ 2 chân dim kéo được
       if (editing && recordDims) {
@@ -1293,8 +1298,10 @@ function drawPreview(ctx, scale) {
       if (mode === 'window') {
         previewItem = snapWindowToWall(previewItem, hover, items, state.settings.wallThickness, 1.5);
       } else if (mode === 'door') {
-        const swing = state.doorSwing === 'outward' ? 'outward' : 'inward';
-        previewItem = snapDoorToWall(previewItem, hover, items, swing, state.settings.wallThickness, 1.5);
+        const swIdx = state.doorSwingIndex || 0;
+        const swing = swIdx >= 2 ? 'outward' : 'inward';
+        const hingeRight = swIdx % 2 === 1;
+        previewItem = snapDoorToWall(previewItem, hover, items, swing, state.settings.wallThickness, 1.5, hingeRight);
       }
       renderItem(ctx, previewItem, scale, true, state.items);
     }

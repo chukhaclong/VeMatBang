@@ -688,8 +688,8 @@ function addDoor(scene, item, host, defaultWallH) {
   // 2. Nẹp khuôn hai mặt tường: phủ kín mặt khuôn và lấn ra mặt tường `over`; mặt sau áp tường được bỏ.
   const headTop = Math.min(wallH, zTop + over);
   for (const [nv0, nv1, back] of [
-    [fv1, fv1 + ct, 0],
-    [fv0 - ct, fv0, 2],
+    [fv1 + 0.002, fv1 + ct, 0],
+    [fv0 - ct, fv0 - 0.002, 2],
   ]) {
     scene.addLocalBox(frame, -over, ft, nv0, nv1, zBot, zTop - ft, MATERIALS.doorFrame, {
       ...opts,
@@ -1178,6 +1178,51 @@ void main() {
   gl_FragColor = vec4(vColor.rgb * vColor.a, vColor.a);
 }`;
 
+const LINE_VERT_SRC = `
+attribute vec3 aPos;
+attribute vec3 aOther;
+attribute float aSide;
+attribute vec4 aColor;
+uniform vec2 uCenter;
+uniform vec4 uRot;
+uniform float uCamDist;
+uniform float uScale;
+uniform vec2 uScreen;
+uniform vec2 uSize;
+uniform vec2 uDepth;
+uniform float uLineWidth;
+varying vec4 vColor;
+vec4 projPt(vec3 p) {
+  float dx = p.x - uCenter.x;
+  float dy = p.y - uCenter.y;
+  float x1 = dx * uRot.x - dy * uRot.y;
+  float y1 = dx * uRot.y + dy * uRot.x;
+  float y2 = y1 * uRot.z - p.z * uRot.w;
+  float z2 = y1 * uRot.w + p.z * uRot.z;
+  float d = max(0.05, uCamDist - z2);
+  float k = uScale * uCamDist;
+  return vec4(
+    (2.0 * uScreen.x / uSize.x - 1.0) * d + 2.0 * x1 * k / uSize.x,
+    (1.0 - 2.0 * uScreen.y / uSize.y) * d - 2.0 * y2 * k / uSize.y,
+    uDepth.x * d + uDepth.y,
+    d
+  );
+}
+void main() {
+  vec4 ca = projPt(aPos);
+  vec4 cb = projPt(aOther);
+  vec2 sa = (ca.xy / ca.w) * uSize * 0.5;
+  vec2 sb = (cb.xy / cb.w) * uSize * 0.5;
+  vec2 diff = sb - sa;
+  float len = length(diff);
+  vec2 dir = len > 1e-4 ? diff / len : vec2(1.0, 0.0);
+  vec2 perp = vec2(-dir.y, dir.x);
+  ca.xy += perp * aSide * (uLineWidth * 0.5) * (2.0 / uSize) * ca.w;
+  ca.z -= 0.0006 * ca.w;
+  gl_Position = ca;
+  vColor = aColor;
+}`;
+
 let glState; // undefined: chưa khởi tạo, null: không hỗ trợ WebGL
 
 function compileShader(gl, type, src) {
@@ -1210,6 +1255,18 @@ function getGL() {
     for (const name of ['uCenter', 'uRot', 'uCamDist', 'uScale', 'uScreen', 'uSize', 'uDepth']) {
       uniforms[name] = gl.getUniformLocation(prog, name);
     }
+
+    const lineProg = gl.createProgram();
+    gl.attachShader(lineProg, compileShader(gl, gl.VERTEX_SHADER, LINE_VERT_SRC));
+    gl.attachShader(lineProg, compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC));
+    gl.linkProgram(lineProg);
+    if (!gl.getProgramParameter(lineProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(lineProg));
+
+    const lineUniforms = {};
+    for (const name of ['uCenter', 'uRot', 'uCamDist', 'uScale', 'uScreen', 'uSize', 'uDepth', 'uLineWidth']) {
+      lineUniforms[name] = gl.getUniformLocation(lineProg, name);
+    }
+
     canvas.addEventListener('webglcontextlost', () => {
       glState = undefined;
     });
@@ -1220,6 +1277,14 @@ function getGL() {
       uniforms,
       aPos: gl.getAttribLocation(prog, 'aPos'),
       aColor: gl.getAttribLocation(prog, 'aColor'),
+      lineProg,
+      lineUniforms,
+      lineAttr: {
+        pos: gl.getAttribLocation(lineProg, 'aPos'),
+        other: gl.getAttribLocation(lineProg, 'aOther'),
+        side: gl.getAttribLocation(lineProg, 'aSide'),
+        color: gl.getAttribLocation(lineProg, 'aColor'),
+      },
       buffer: gl.createBuffer(),
     };
   } catch (err) {
@@ -1262,19 +1327,40 @@ function buildTriangleData(polys) {
   return data;
 }
 
-function buildLineData(edges) {
-  const data = new Float32Array(edges.length * 14);
-  let o = 0;
+function buildThickLineData(edges, cam) {
+  const limit = cam.camDist - NEAR;
+  const clipEdges = [];
   for (const e of edges) {
-    for (const v of [e.a, e.b]) {
-      data[o++] = v[0];
-      data[o++] = v[1];
-      data[o++] = v[2];
-      data[o++] = e.color[0];
-      data[o++] = e.color[1];
-      data[o++] = e.color[2];
-      data[o++] = e.color[3];
+    const za = cam.toCam(e.a[0], e.a[1], e.a[2])[2];
+    const zb = cam.toCam(e.b[0], e.b[1], e.b[2])[2];
+    if (za > limit && zb > limit) continue;
+    let a = e.a;
+    let b = e.b;
+    if (za > limit) {
+      const t = (limit - za) / (zb - za);
+      a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    } else if (zb > limit) {
+      const t = (limit - zb) / (za - zb);
+      b = [b[0] + (a[0] - b[0]) * t, b[1] + (a[1] - b[1]) * t, b[2] + (a[2] - b[2]) * t];
     }
+    clipEdges.push({ a, b, color: e.color });
+  }
+  const stride = 11;
+  const data = new Float32Array(clipEdges.length * 6 * stride);
+  let o = 0;
+  const pushV = (p, other, side, c) => {
+    data[o++] = p[0]; data[o++] = p[1]; data[o++] = p[2];
+    data[o++] = other[0]; data[o++] = other[1]; data[o++] = other[2];
+    data[o++] = side;
+    data[o++] = c[0]; data[o++] = c[1]; data[o++] = c[2]; data[o++] = c[3];
+  };
+  for (const e of clipEdges) {
+    pushV(e.a, e.b, -1, e.color);
+    pushV(e.a, e.b, 1, e.color);
+    pushV(e.b, e.a, -1, e.color);
+    pushV(e.a, e.b, 1, e.color);
+    pushV(e.b, e.a, -1, e.color);
+    pushV(e.b, e.a, 1, e.color);
   }
   return data;
 }
@@ -1282,7 +1368,7 @@ function buildLineData(edges) {
 function renderWithGL(scene, cam, viewport) {
   const ctx3 = getGL();
   if (!ctx3) return null;
-  const { canvas, gl, prog, uniforms, aPos, aColor, buffer } = ctx3;
+  const { canvas, gl, prog, uniforms, aPos, aColor, lineProg, lineUniforms, lineAttr, buffer } = ctx3;
   if (gl.isContextLost()) return null;
 
   const dpr = window.devicePixelRatio || 1;
@@ -1301,15 +1387,17 @@ function renderWithGL(scene, cam, viewport) {
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   gl.useProgram(prog);
-  const near = 0.05;
-  const far = cam.camDist * 4 + 100;
+  const near = Math.max(0.5, cam.camDist * 0.15);
+  const far = cam.camDist * 2.5 + 20;
+  const depthA = (far + near) / (far - near);
+  const depthB = (-2 * far * near) / (far - near);
   gl.uniform2f(uniforms.uCenter, cam.center[0], cam.center[1]);
   gl.uniform4f(uniforms.uRot, cam.cosY, cam.sinY, cam.cosP, cam.sinP);
   gl.uniform1f(uniforms.uCamDist, cam.camDist);
   gl.uniform1f(uniforms.uScale, cam.scale);
   gl.uniform2f(uniforms.uScreen, cam.screenCenter[0], cam.screenCenter[1]);
   gl.uniform2f(uniforms.uSize, viewport.width, viewport.height);
-  gl.uniform2f(uniforms.uDepth, (far + near) / (far - near), (-2 * far * near) / (far - near));
+  gl.uniform2f(uniforms.uDepth, depthA, depthB);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(aPos);
@@ -1326,12 +1414,11 @@ function renderWithGL(scene, cam, viewport) {
   const opaque = buildTriangleData(scene.polys.filter((p) => p.pass === 'opaque'));
   const glass = buildTriangleData(scene.polys.filter((p) => p.pass === 'glass'));
   const ghost = buildTriangleData(scene.polys.filter((p) => p.pass === 'ghost'));
-  const lines = buildLineData(scene.edges);
+  const thickLines = buildThickLineData(scene.edges, cam);
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
   gl.disable(gl.CULL_FACE);
-  // Đẩy mặt lùi nhẹ để nét cạnh nằm trên mặt không bị răng cưa / chập chờn
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 2);
 
@@ -1339,11 +1426,36 @@ function renderWithGL(scene, cam, viewport) {
   gl.disable(gl.BLEND);
   drawData(gl.TRIANGLES, opaque);
 
-  // 2. Nét cạnh (bị che đúng theo độ sâu)
+  // 2. Nét cạnh (độ dày theo pt, bị che đúng theo độ sâu)
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.depthMask(false);
-  drawData(gl.LINES, lines);
+  if (thickLines.length) {
+    gl.useProgram(lineProg);
+    gl.uniform2f(lineUniforms.uCenter, cam.center[0], cam.center[1]);
+    gl.uniform4f(lineUniforms.uRot, cam.cosY, cam.sinY, cam.cosP, cam.sinP);
+    gl.uniform1f(lineUniforms.uCamDist, cam.camDist);
+    gl.uniform1f(lineUniforms.uScale, cam.scale);
+    gl.uniform2f(lineUniforms.uScreen, cam.screenCenter[0], cam.screenCenter[1]);
+    gl.uniform2f(lineUniforms.uSize, viewport.width, viewport.height);
+    gl.uniform2f(lineUniforms.uDepth, depthA, depthB);
+    gl.uniform1f(lineUniforms.uLineWidth, Math.max(0.6, Math.min(4.5, (state.settings?.modelEdgePt ?? 1) * (4 / 3))));
+    gl.bufferData(gl.ARRAY_BUFFER, thickLines, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(lineAttr.pos);
+    gl.enableVertexAttribArray(lineAttr.other);
+    gl.enableVertexAttribArray(lineAttr.side);
+    gl.enableVertexAttribArray(lineAttr.color);
+    gl.vertexAttribPointer(lineAttr.pos, 3, gl.FLOAT, false, 44, 0);
+    gl.vertexAttribPointer(lineAttr.other, 3, gl.FLOAT, false, 44, 12);
+    gl.vertexAttribPointer(lineAttr.side, 1, gl.FLOAT, false, 44, 24);
+    gl.vertexAttribPointer(lineAttr.color, 4, gl.FLOAT, false, 44, 28);
+    gl.drawArrays(gl.TRIANGLES, 0, thickLines.length / 11);
+    gl.disableVertexAttribArray(lineAttr.other);
+    gl.disableVertexAttribArray(lineAttr.side);
+    gl.useProgram(prog);
+    gl.enableVertexAttribArray(aPos);
+    gl.enableVertexAttribArray(aColor);
+  }
 
   // 3. Kính trong suốt
   drawData(gl.TRIANGLES, glass);

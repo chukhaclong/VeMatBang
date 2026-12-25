@@ -61,7 +61,7 @@ export function fitToView() {
   // chữ số nằm ngoài đường dim thêm một khoảng theo cỡ chữ (tính bằng pixel).
   let textPad = 0;
   const hasWalls = state.items.some((it) => it.type === 'wall');
-  if (state.viewMode !== '3d' && state.settings.showDims && hasWalls) {
+  if (state.viewMode !== '3d' && state.viewMode !== 'top' && state.settings.showDims && hasWalls) {
     const gap = Math.max(0, state.settings.dimOffset || 0);
     if (state.viewMode === 'wall' && state.activeWallView) {
       const over = gap + 0.25 + 0.28 * 2 + 0.05;
@@ -87,8 +87,8 @@ export function fitToView() {
     )
   );
 
-  // 3D: chừa lề cho chiều cao tường và hiệu ứng phối cảnh (phần gần camera to hơn)
-  if (state.viewMode === '3d') {
+  // 3D / Top View: chừa lề cho chiều cao tường và hiệu ứng phối cảnh (phần gần camera to hơn)
+  if (state.viewMode === '3d' || state.viewMode === 'top') {
     scale = Math.max(VIEWPORT_CONFIG.minScale, scale * 0.68);
   }
 

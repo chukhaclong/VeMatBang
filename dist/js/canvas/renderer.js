@@ -1787,7 +1787,7 @@ export function draw() {
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
 
-  if (viewMode === '3d') {
+  if (viewMode === '3d' || viewMode === 'top') {
     state.elevationDimHitboxes = [];
     drawTop3DView(ctx, viewport, items);
     drawElevationMinimap(null, items);

@@ -19,6 +19,7 @@ import {
   getWallDimSides,
   getWallDimTrimRange,
   getPlanBounds,
+  getWallCorners,
   getWallOpenings,
   resolveWallBlock,
   getBumpsTouchingWall,
@@ -2063,6 +2064,46 @@ function drawAttachedDims3D(ctx, cam, frame, index) {
     }
   }
   const { s0, s1, zBot, zTop, wallH } = m;
+  // Nếu có tường vách ngăn vuông góc nằm giữa model và đầu tường ở cùng phía nhìn,
+  // cắt khoảng đo về mép góc tường vách gần nhất thay vì xuyên sang phòng bên.
+  const faceOff = side > 0 ? maxOff : minOff;
+  for (const w of frame.miteredWalls) {
+    const other = w.item;
+    if (!other || other === host || other.type !== 'wall') continue;
+    const odx = other.a - other.x;
+    const ody = other.b - other.y;
+    const olen = Math.hypot(odx, ody);
+    if (olen < 1e-6) continue;
+    if (Math.abs(ux * ody - uy * odx) / olen < 0.25) continue;
+    const poly = getWallCorners(
+      other.x,
+      other.y,
+      other.a,
+      other.b,
+      other.align,
+      other.thickness ?? state.settings.wallThickness
+    );
+    if (!poly) continue;
+    let uMin = Infinity;
+    let uMax = -Infinity;
+    let nMin = Infinity;
+    let nMax = -Infinity;
+    for (const [cx, cy] of poly.corners) {
+      const cu = (cx - host.x) * ux + (cy - host.y) * uy;
+      const cn = (cx - host.x) * nx + (cy - host.y) * ny;
+      if (cu < uMin) uMin = cu;
+      if (cu > uMax) uMax = cu;
+      if (cn < nMin) nMin = cn;
+      if (cn > nMax) nMax = cn;
+    }
+    const touchesSide =
+      side > 0
+        ? nMax > faceOff + 0.02 && nMin <= maxOff + 0.05
+        : nMin < faceOff - 0.02 && nMax >= minOff - 0.05;
+    if (!touchesSide) continue;
+    if (uMax <= s0 + 0.01 && uMax > fa + 1e-4) fa = uMax;
+    if (uMin >= s1 - 0.01 && uMin < fb - 1e-4) fb = uMin;
+  }
   const sm = (s0 + s1) / 2;
   const zm = (zBot + zTop) / 2;
   const P = (s, z) => [host.x + ux * s + nx * off, host.y + uy * s + ny * off, z];
@@ -2562,14 +2603,22 @@ export function drawTop3DView(ctx, viewport, items) {
   const [minX, minY, maxX, maxY] = bounds;
   const center = [(minX + maxX) / 2, (minY + maxY) / 2];
 
+  const isTopView = state.viewMode === 'top';
   const baseOx = width / 2 - center[0] * scale;
   const baseOy = height / 2 - center[1] * scale;
-  const screenCenter = [width / 2 + (origin[0] - baseOx), height / 2 + (origin[1] - baseOy)];
+  // Top View: giữ điểm tụ cố định ở đúng tâm màn hình [width/2, height/2] khi pan
+  const screenCenter = isTopView
+    ? [width / 2, height / 2]
+    : [width / 2 + (origin[0] - baseOx), height / 2 + (origin[1] - baseOy)];
+  const camCenter = isTopView
+    ? [center[0] - (origin[0] - baseOx) / scale, center[1] - (origin[1] - baseOy) / scale]
+    : center;
 
   const planSpan = Math.max(maxX - minX, maxY - minY, 4);
   const camDist = planSpan * 2.0 + defaultWallH * 2;
-  const view = state.view3d || { ...VIEW3D_DEFAULT };
-  const cam = createCamera(center, view.yaw, view.pitch, scale, screenCenter, camDist);
+  const rawView = state.view3d || { ...VIEW3D_DEFAULT };
+  const view = isTopView ? { ...rawView, yaw: 0, pitch: 0 } : rawView;
+  const cam = createCamera(camCenter, view.yaw, view.pitch, scale, screenCenter, camDist);
 
   drawGround(ctx, cam, bounds, 1);
 

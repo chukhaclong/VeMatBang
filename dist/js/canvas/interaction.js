@@ -422,9 +422,9 @@ function onPointerDown(event) {
     return;
   }
 
-  // Chế độ 3D (chỉ xem): chuột trái theo công cụ Orbit / Pan đang chọn (Shift đảo tạm thời),
+  // Chế độ 3D / Top View (chỉ xem): chuột trái theo công cụ Orbit / Pan đang chọn (Shift đảo tạm thời),
   // chuột giữa / chuột phải luôn dời khung nhìn. Không cho chỉnh sửa.
-  if (state.viewMode === '3d') {
+  if (state.viewMode === '3d' || state.viewMode === 'top') {
     if (event.button !== 0 && event.button !== 1 && event.button !== 2) return;
     const rect = canvas.getBoundingClientRect();
     const sx = event.clientX - rect.left;
@@ -482,8 +482,8 @@ function onPointerDown(event) {
         sync();
       }
     }
-    let orbit = (state.view3d.tool || 'orbit') === 'orbit';
-    if (event.shiftKey) orbit = !orbit;
+    let orbit = state.viewMode === 'top' ? false : (state.view3d.tool || 'orbit') === 'orbit';
+    if (event.shiftKey && state.viewMode !== 'top') orbit = !orbit;
     if (event.button !== 0) orbit = false;
     state.drag = {
       id: event.pointerId,
@@ -666,7 +666,7 @@ function onPointerMove(event) {
     state.drag.y = event.clientY;
   }
 
-  if (state.viewMode === '3d') {
+  if (state.viewMode === '3d' || state.viewMode === 'top') {
     if (isBlockTool() && !state.drag && event.pointerType !== 'touch') {
       const r = $('plan').getBoundingClientRect();
       if (handleBlockPointerMove(event.clientX - r.left, event.clientY - r.top)) draw();
@@ -994,7 +994,7 @@ function finishMoveOrPan(event) {
     // 3D: click (không kéo) vào chỗ trống thì bỏ chọn model
     const { clickedEmpty, downX, downY } = state.drag;
     state.drag = undefined;
-    if (state.viewMode === '3d' && clickedEmpty && Math.hypot(event.clientX - downX, event.clientY - downY) < 4) {
+    if ((state.viewMode === '3d' || state.viewMode === 'top') && clickedEmpty && Math.hypot(event.clientX - downX, event.clientY - downY) < 4) {
       if (state.selected >= 0) {
         state.selected = -1;
         hideDimEditPopover();
@@ -1414,18 +1414,22 @@ export function initCanvasInteraction() {
   });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('dblclick', () => {
-    if (state.viewMode !== '3d') return;
-    state.view3d = { ...state.view3d, yaw: -35, pitch: 48 };
-    fitToView();
-    setNotice('Đã chuyển về góc nhìn 3D ISO mặc định.');
+    if (state.viewMode === '3d') {
+      state.view3d = { ...state.view3d, yaw: -35, pitch: 48 };
+      fitToView();
+      setNotice('Đã chuyển về góc nhìn 3D ISO mặc định.');
+    } else if (state.viewMode === 'top') {
+      resetView3d();
+      setNotice('Đã căn giữa Top View.');
+    }
   });
 
-  // 3D: nháy đúp để đặt lại góc nhìn mặc định; chặn menu chuột phải (dùng để dời khung nhìn)
+  // 3D / Top View: nháy đúp để đặt lại góc nhìn mặc định; chặn menu chuột phải (dùng để dời khung nhìn)
   canvas.addEventListener('dblclick', () => {
-    if (state.viewMode === '3d') resetView3d();
+    if (state.viewMode === '3d' || state.viewMode === 'top') resetView3d();
   });
   canvas.addEventListener('contextmenu', (event) => {
-    if (state.viewMode === '3d') event.preventDefault();
+    if (state.viewMode === '3d' || state.viewMode === 'top') event.preventDefault();
   });
 
   const dimPopover = $('dim-edit-popover');

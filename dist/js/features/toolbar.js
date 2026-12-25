@@ -55,6 +55,7 @@ const TOOL_ICONS = {
   viewPlan: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h9v9M15 3v6h6"/></svg>',
   viewWall: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14"/><path d="M2 20h20M8 10h4v8H8zM15 8h3v4h-3z"/></svg>',
   view3d: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
+  viewTop: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7.5" y="7.5" width="9" height="9"/><path d="M3 3l4.5 4.5M21 3l-4.5 4.5M3 21l4.5-4.5M21 21l-4.5-4.5"/></svg>',
   layers: '<svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5z"/><path d="M2 12l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg>',
   wall: '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12"/><path d="M3 12h18M9 6v6M15 12v6"/></svg>',
   door: '<svg viewBox="0 0 24 24"><path d="M5 20V4h10v16M3 20h18"/><circle cx="12" cy="12" r="1"/></svg>',
@@ -97,6 +98,9 @@ function getModeDisplayName(mode) {
 }
 
 function getModeHint(mode) {
+  if (state.viewMode === 'top') {
+    return 'Chế độ Top View (điểm tụ ở tâm màn hình): kéo để dời khung nhìn, lăn chuột để phóng/thu, bấm lại nút Top View để về 2D.';
+  }
   if (state.viewMode === '3d') {
     return 'Chế độ 3D (chỉ xem): chọn Orbit / Pan ở cột bên trái rồi kéo; Shift đổi tạm công cụ, chuột phải để dời, lăn chuột để phóng, nháy đúp để đặt lại.';
   }
@@ -144,7 +148,7 @@ function syncDockPanels(mode, pickedFromDock) {
       : getModelConfig(mode);
   const dockType = cfg ? getDockForGroup(cfg.group) : null;
 
-  const showDock = state.viewMode !== '3d' && !(pickedFromDock && isTouchUI());
+  const showDock = state.viewMode !== '3d' && state.viewMode !== 'top' && !(pickedFromDock && isTouchUI());
   const isDoor = showDock && dockType === 'door' && getVisibleModelsForDock('door').length > 1;
   const isFurniture = showDock && dockType === 'furniture' && getVisibleModelsForDock('furniture').length > 1;
   const isConstruction =
@@ -210,14 +214,25 @@ export function syncWallViewBar() {
 
   const view3dBtn = $('view-3d-btn');
   if (view3dBtn) {
-    const is3d = state.viewMode === '3d';
-    view3dBtn.classList.toggle('active', is3d);
-    view3dBtn.setAttribute('aria-pressed', String(is3d));
+    const isTop = state.viewMode === 'top';
+    const is3dLike = state.viewMode === '3d' || isTop;
+    view3dBtn.innerHTML = isTop ? TOOL_ICONS.viewTop : TOOL_ICONS.view3d;
+    const label = isTop
+      ? 'Chế độ: Top View (nhấn để về 2D)'
+      : state.viewMode === '3d'
+        ? 'Chế độ: 3D (nhấn để chuyển Top View)'
+        : 'Chế độ: 2D (nhấn để chuyển 3D)';
+    view3dBtn.title = label;
+    view3dBtn.setAttribute('aria-label', label);
+    view3dBtn.classList.toggle('active', is3dLike);
+    view3dBtn.setAttribute('aria-pressed', String(is3dLike));
   }
 
   const sheetTitle = $('sheet-title');
   if (sheetTitle) {
-    if (state.viewMode === '3d') {
+    if (state.viewMode === 'top') {
+      sheetTitle.innerHTML = 'TOP VIEW <span>/ ĐIỂM TỤ TÂM</span>';
+    } else if (state.viewMode === '3d') {
       sheetTitle.innerHTML = 'MẶT BẰNG 3D <span>/ CHỈ XEM</span>';
     } else if (state.viewMode === 'wall' && state.activeWallView) {
       const dirLetter = getCardinalDirectionLetter(state.activeWallView.v);
@@ -227,8 +242,8 @@ export function syncWallViewBar() {
     }
   }
 
-  // 3D chỉ xem: ẩn toàn bộ nút thao tác / model, thay bằng cột điều hướng Orbit / Pan bên trái
-  const is3dView = state.viewMode === '3d';
+  // 3D / Top View chỉ xem: ẩn toàn bộ nút thao tác / model, thay bằng cột điều hướng Orbit / Pan bên trái
+  const is3dView = state.viewMode === '3d' || state.viewMode === 'top';
   for (const id of ['edit-tools', 'model-tools']) {
     const el = $(id);
     if (el) el.classList.toggle('tool-hidden-3d', is3dView);
@@ -250,7 +265,7 @@ export function syncWallViewBar() {
 function syncView3dControls() {
   const panel = $('view3d-controls');
   if (!panel) return;
-  const is3d = state.viewMode === '3d';
+  const is3d = state.viewMode === '3d' || state.viewMode === 'top';
   panel.hidden = !is3d;
   const blockTools = $('block-tools');
   if (blockTools) blockTools.hidden = !is3d;
@@ -491,7 +506,8 @@ export function setView3dTool(tool) {
 
 /** Đặt lại góc nhìn 3D mặc định (giữ nguyên công cụ đang chọn) và căn vừa khung. */
 export function resetView3d() {
-  state.view3d = { ...VIEW3D_DEFAULT, tool: state.view3d?.tool || 'orbit', hideMode: state.view3d?.hideMode || 'walls' };
+  const base = state.viewMode === 'top' ? { yaw: 0, pitch: 0 } : VIEW3D_DEFAULT;
+  state.view3d = { ...base, tool: state.view3d?.tool || 'orbit', hideMode: state.view3d?.hideMode || 'walls' };
   fitToView();
 }
 
@@ -548,16 +564,21 @@ export function rebuildToolDocks() {
   syncWallViewBar();
 }
 
-/** Chuyển đổi giữa chế độ Mặt bằng (`plan`) và chế độ Tường (`wall`). */
+/** Chuyển đổi giữa chế độ Mặt bằng (`plan`), Tường (`wall`), `3d` và `top`. */
 export function setViewMode(nextViewMode) {
   state.viewMode = nextViewMode;
   if (nextViewMode !== 'plan') {
     state.dimEditMode = false;
     state.dimEditWall = -1;
   }
-  // Rời 3D: bỏ khung khối tường đang vẽ, công cụ khối về Orbit
-  if (nextViewMode !== '3d' && (state.view3d?.tool === 'bump' || state.view3d?.tool === 'recess')) {
+  // Rời 3D / Top View: bỏ khung khối tường đang vẽ, công cụ khối về Orbit
+  if (nextViewMode !== '3d' && nextViewMode !== 'top' && (state.view3d?.tool === 'bump' || state.view3d?.tool === 'recess')) {
     state.view3d.tool = 'orbit';
+  }
+  if (nextViewMode === 'top') {
+    state.view3d = { ...state.view3d, yaw: 0, pitch: 0 };
+  } else if (nextViewMode === '3d' && (state.view3d?.pitch ?? 0) === 0) {
+    state.view3d = { ...state.view3d, ...VIEW3D_DEFAULT };
   }
   state.blockDraft = null;
   state.selected = -1;
@@ -565,7 +586,7 @@ export function setViewMode(nextViewMode) {
   state.lockedDir = null;
   state.moveDrag = null;
 
-  if (nextViewMode === 'plan' || nextViewMode === '3d') {
+  if (nextViewMode === 'plan' || nextViewMode === '3d' || nextViewMode === 'top') {
     state.activeWallIndex = -1;
     state.activeWallView = null;
     state.hoveredWallFace = null;
@@ -874,8 +895,17 @@ export function initToolbar() {
   createIconButton(
     viewGroup,
     TOOL_ICONS.view3d,
-    'Chuyển 3D / 2D',
-    () => setViewMode(state.viewMode === '3d' ? 'plan' : '3d'),
+    'Chuyển 2D / 3D / Top View',
+    () =>
+      setViewMode(
+        state.viewMode === 'plan'
+          ? '3d'
+          : state.viewMode === '3d'
+            ? 'top'
+            : state.viewMode === 'top'
+              ? 'plan'
+              : '3d'
+      ),
     'view-3d-btn'
   );
   createIconButton(

@@ -355,6 +355,54 @@ function findScaleHandleAt(clientX, clientY) {
   return handle ? { item: selItem, handle } : null;
 }
 
+function findScaleHandle3DAt(sx, sy) {
+  if (state.viewMode !== '3d' || state.selected < 0) return null;
+  const selItem = state.items[state.selected];
+  if (!selItem) return null;
+  const handle = (state.view3dScaleHandles || []).find(
+    (hd) => Math.hypot(hd.sx - sx, hd.sy - sy) <= 11
+  );
+  return handle ? { item: selItem, handle } : null;
+}
+
+function applyModelScaleDrag(orig, handleKey, targetPt) {
+  const [w0, h0] = getItemSize(orig);
+  const rad = ((orig.angle || 0) * Math.PI) / 180;
+  const ux = Math.cos(rad), uy = Math.sin(rad);
+  const vx = -Math.sin(rad), vy = Math.cos(rad);
+  let anchor, ax;
+  if (handleKey === 'right') {
+    anchor = [orig.x, orig.y];
+    ax = [ux, uy];
+  } else if (handleKey === 'left') {
+    anchor = [orig.x + ux * w0, orig.y + uy * w0];
+    ax = [-ux, -uy];
+  } else if (handleKey === 'bottom') {
+    anchor = [orig.x, orig.y];
+    ax = [vx, vy];
+  } else {
+    anchor = [orig.x + vx * h0, orig.y + vy * h0];
+    ax = [-vx, -vy];
+  }
+  const proj = (targetPt[0] - anchor[0]) * ax[0] + (targetPt[1] - anchor[1]) * ax[1];
+  const newSize = Math.max(0.05, Math.round(proj * 1000) / 1000);
+  const next = { ...orig };
+  if (handleKey === 'right') {
+    next.w = newSize;
+  } else if (handleKey === 'left') {
+    next.x = orig.x + ux * (w0 - newSize);
+    next.y = orig.y + uy * (w0 - newSize);
+    next.w = newSize;
+  } else if (handleKey === 'bottom') {
+    next.h = newSize;
+  } else {
+    next.x = orig.x + vx * (h0 - newSize);
+    next.y = orig.y + vy * (h0 - newSize);
+    next.h = newSize;
+  }
+  return next;
+}
+
 function handleSelection(event) {
   const [px, py] = screenToWorld(event.clientX, event.clientY, false);
   state.selected = getSelectionIndexAt(px, py);
@@ -501,6 +549,24 @@ function onPointerDown(event) {
     }
     if (event.button === 0) {
       hideDimEditPopover();
+      // Click vào tay nắm scale của model đang chọn trong 3D
+      const hitScale3d = findScaleHandle3DAt(sx, sy);
+      if (hitScale3d) {
+        state.scaleDrag3d = {
+          id: event.pointerId,
+          index: state.selected,
+          handleKey: hitScale3d.handle.key,
+          origItem: structuredClone(hitScale3d.item),
+          origItems: structuredClone(state.items),
+          hasMoved: false,
+        };
+        canvas.style.cursor = getScaleHandleCursor(hitScale3d.item, hitScale3d.handle);
+        canvas.setPointerCapture(event.pointerId);
+        setNotice('Kéo để thay đổi kích thước model trong 3D.');
+        event.preventDefault();
+        draw();
+        return;
+      }
       // Click vào số dim của model gắn tường đang chọn: mở ô nhập giá trị
       const dimHit = canEditDim ? findDimHit3D(sx, sy) : null;
       if (dimHit) {
@@ -742,6 +808,21 @@ function onPointerMove(event) {
   }
 
   if (state.viewMode === '3d') {
+    if (state.scaleDrag3d?.id === event.pointerId) {
+      const sd = state.scaleDrag3d;
+      const rect = $('plan').getBoundingClientRect();
+      const ground = screenToGround3D(event.clientX - rect.left, event.clientY - rect.top);
+      if (!ground) return;
+      const snapPt =
+        state.settings.objectSnap !== false
+          ? findModelSnapTarget(sd.origItems, sd.index, ground, state.viewport.scale, state.settings.wallThickness)
+          : null;
+      const next = applyModelScaleDrag(sd.origItem, sd.handleKey, snapPt || ground);
+      sd.hasMoved = true;
+      state.items = sd.origItems.map((it, i) => (i === sd.index ? next : it));
+      draw();
+      return;
+    }
     if (isBlockTool() && !state.drag && event.pointerType !== 'touch') {
       const r = $('plan').getBoundingClientRect();
       if (handleBlockPointerMove(event.clientX - r.left, event.clientY - r.top)) draw();
@@ -772,58 +853,29 @@ function onPointerMove(event) {
       draw();
       return;
     }
-    if (state.drag?.id === event.pointerId) draw();
+    if (state.drag?.id === event.pointerId) {
+      draw();
+      return;
+    }
+    const canvasEl = $('plan');
+    if (canvasEl && !state.drag && event.pointerType !== 'touch') {
+      const r = canvasEl.getBoundingClientRect();
+      const hitScale3d = findScaleHandle3DAt(event.clientX - r.left, event.clientY - r.top);
+      canvasEl.style.cursor = hitScale3d ? getScaleHandleCursor(hitScale3d.item, hitScale3d.handle) : '';
+    }
     return;
   }
 
   // Scale model bằng 2 cặp điểm kiểu SketchUp
   if (state.scaleDrag?.pointerId === event.pointerId) {
     const sd = state.scaleDrag;
-    const orig = sd.origItem;
-    const [w0, h0] = getItemSize(orig);
-    const rad = ((orig.angle || 0) * Math.PI) / 180;
-    const ux = Math.cos(rad), uy = Math.sin(rad);
-    const vx = -Math.sin(rad), vy = Math.cos(rad);
     const raw = screenToWorld(event.clientX, event.clientY, false);
     const snapPt =
       state.settings.objectSnap !== false
         ? findModelSnapTarget(sd.origItems, sd.index, raw, state.viewport.scale, state.settings.wallThickness)
         : null;
     state.snappedVertex = snapPt;
-    const p = snapPt || raw;
-
-    let anchor, ax;
-    if (sd.handleKey === 'right') {
-      anchor = [orig.x, orig.y];
-      ax = [ux, uy];
-    } else if (sd.handleKey === 'left') {
-      anchor = [orig.x + ux * w0, orig.y + uy * w0];
-      ax = [-ux, -uy];
-    } else if (sd.handleKey === 'bottom') {
-      anchor = [orig.x, orig.y];
-      ax = [vx, vy];
-    } else {
-      anchor = [orig.x + vx * h0, orig.y + vy * h0];
-      ax = [-vx, -vy];
-    }
-
-    const proj = (p[0] - anchor[0]) * ax[0] + (p[1] - anchor[1]) * ax[1];
-    const newSize = Math.max(0.05, Math.round(proj * 1000) / 1000);
-    let next = { ...orig };
-    if (sd.handleKey === 'right') {
-      next.w = newSize;
-    } else if (sd.handleKey === 'left') {
-      next.x = orig.x + ux * (w0 - newSize);
-      next.y = orig.y + uy * (w0 - newSize);
-      next.w = newSize;
-    } else if (sd.handleKey === 'bottom') {
-      next.h = newSize;
-    } else {
-      next.x = orig.x + vx * (h0 - newSize);
-      next.y = orig.y + vy * (h0 - newSize);
-      next.h = newSize;
-    }
-
+    const next = applyModelScaleDrag(sd.origItem, sd.handleKey, snapPt || raw);
     sd.hasMoved = true;
     state.items = sd.origItems.map((it, i) => (i === sd.index ? next : it));
     draw();
@@ -846,7 +898,12 @@ function onPointerMove(event) {
         dy = state.lockedDir[1] * proj;
       }
       if (state.settings.objectSnap) {
-        [dx, dy] = snapWallTranslation(origItems, index, dx, dy, state.viewport.scale, wallThickness);
+        const snapRes = snapWallTranslation(origItems, index, dx, dy, state.viewport.scale, wallThickness);
+        dx = snapRes.dx;
+        dy = snapRes.dy;
+        state.wallSnapGuide = snapRes.guide;
+      } else {
+        state.wallSnapGuide = null;
       }
       if (Math.hypot(dx, dy) > 0.0005) {
         state.moveDrag.hasMoved = true;
@@ -1154,6 +1211,22 @@ function finishMoveOrPan(event) {
     }
   }
 
+  if (state.scaleDrag3d?.id === event.pointerId) {
+    const { origItems, hasMoved } = state.scaleDrag3d;
+    state.scaleDrag3d = null;
+    const canvasEl = $('plan');
+    if (canvasEl) canvasEl.style.cursor = '';
+    if (hasMoved) {
+      const nextItems = state.items;
+      state.items = origItems;
+      commitChange(nextItems, { keepSelected: true });
+      setNotice('Đã thay đổi kích thước model trong 3D.');
+    } else {
+      draw();
+    }
+    return;
+  }
+
   if (state.scaleDrag?.pointerId === event.pointerId) {
     const { origItems, hasMoved } = state.scaleDrag;
     state.scaleDrag = null;
@@ -1175,6 +1248,7 @@ function finishMoveOrPan(event) {
     const { origItem, origItems, hasMoved } = state.moveDrag;
     state.moveDrag = null;
     state.snappedVertex = null;
+    state.wallSnapGuide = null;
     if (hasMoved) {
       const movedItems = state.items;
       // Khôi phục bản gốc trước khi commitChange để undo lưu đúng trạng thái trước khi kéo

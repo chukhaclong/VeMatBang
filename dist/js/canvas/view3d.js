@@ -13,6 +13,7 @@ import { COLORS } from '../core/config.js';
 import {
   getCoplanarWallDimGroups,
   getItemSize,
+  getModelScaleHandles,
   getMiteredWalls,
   getOutwardWallSign,
   getWallBodyRange,
@@ -2159,6 +2160,32 @@ function drawSelectionBox3D(ctx, cam, scene, index) {
   ctx.restore();
 }
 
+/** 2 cặp điểm scale (Dài / Rộng) trên mặt sàn khi chọn model nội thất ở chế độ 3D. */
+function drawScaleHandles3D(ctx, cam, item) {
+  const handles = getModelScaleHandles(item);
+  if (!handles.length) {
+    state.view3dScaleHandles = [];
+    return;
+  }
+  const limit = cam.camDist - NEAR;
+  const activeKey = state.scaleDrag3d?.handleKey;
+  const out = [];
+  ctx.save();
+  ctx.strokeStyle = COLORS.strokeActive || '#0f6b57';
+  ctx.lineWidth = 1.6;
+  for (const hd of handles) {
+    const c = cam.toCam(hd.x, hd.y, 0.02);
+    if (c[2] > limit) continue;
+    const [sx, sy] = cam.toScreen(c);
+    ctx.fillStyle = activeKey === hd.key ? '#facc15' : '#ffffff';
+    ctx.fillRect(sx - 5, sy - 5, 10, 10);
+    ctx.strokeRect(sx - 5, sy - 5, 10, 10);
+    out.push({ key: hd.key, axis: hd.axis, sx, sy });
+  }
+  ctx.restore();
+  state.view3dScaleHandles = out;
+}
+
 /**
  * Dim khoảng cách của model gắn tường đang chọn (giống mặt đứng tường): tới hai đầu mặt tường, tới sàn,
  * tới đỉnh tường, cùng chiều rộng / chiều cao model. Vẽ trên mặt tường phía camera; các ô số lưu vào
@@ -2870,6 +2897,7 @@ export function drawTop3DView(ctx, viewport, items) {
   });
   lastFrame = { cam, scene, mounts, miteredWalls };
   state.view3dDimHitboxes = [];
+  state.view3dScaleHandles = [];
 
   drawShadows(ctx, cam, scene.shadows);
 
@@ -2884,6 +2912,7 @@ export function drawTop3DView(ctx, viewport, items) {
   if (sel >= 0 && items[sel] && items[sel].type !== 'wall') {
     drawSelectionBox3D(ctx, cam, scene, sel);
     if (mounts.has(sel)) drawAttachedDims3D(ctx, cam, lastFrame, sel);
+    else drawScaleHandles3D(ctx, cam, items[sel]);
   }
   drawCompass(ctx, viewport, view.yaw, view.pitch);
   drawViewHint(ctx, viewport, view);

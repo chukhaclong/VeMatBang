@@ -1651,11 +1651,11 @@ export function snapMovedModelToObjects(item, items, excludeIndex, scale, defaul
 export function snapWallTranslation(items, index, dx, dy, scale, thickness = WALL_THICKNESS) {
   const wall = items[index];
   const length = Math.hypot(wall.a - wall.x, wall.b - wall.y);
-  if (length < 1e-6) return [dx, dy];
+  if (length < 1e-6) return { dx, dy, guide: null };
   const ux = (wall.a - wall.x) / length;
   const uy = (wall.b - wall.y) / length;
   const offset = -uy * dx + ux * dy;
-  if (Math.abs(offset) < 0.0005) return [dx, dy];
+  if (Math.abs(offset) < 0.0005) return { dx, dy, guide: null };
   const anchors = [
     [wall.x, wall.y], [wall.a, wall.b],
     ...getWallCorners(wall.x, wall.y, wall.a, wall.b, wall.align, wall.thickness ?? thickness).corners,
@@ -1664,6 +1664,7 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
   const targetWalls = getMiteredWalls(others, thickness);
   let best = offset;
   let bestDistance = 12 / scale;
+  let bestGuide = null;
 
   for (const [x, y] of anchors) {
     const consider = (tx, ty) => {
@@ -1672,6 +1673,7 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
       if (distance > bestDistance) return;
       best = candidate;
       bestDistance = distance;
+      bestGuide = [[x - uy * candidate, y + ux * candidate], [tx, ty]];
     };
     const point = findObjectSnapPoint(others, [x - uy * offset, y + ux * offset], scale, thickness, targetWalls);
     if (point && Math.abs(ux * (point[0] - x) + uy * (point[1] - y)) <= 0.001) consider(...point);
@@ -1687,7 +1689,7 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
       }
     }
   }
-  return [-uy * best, ux * best];
+  return { dx: -uy * best, dy: ux * best, guide: bestGuide };
 }
 
 /** Làm tròn tọa độ theo bước lưới khi chế độ bắt điểm bật. */
@@ -2588,6 +2590,14 @@ export function moveWallWithConnected(
 
     if (item.type === 'door' || item.type === 'window') {
       if (isOpeningOnWall(item, target, defaultThickness)) {
+        return { ...item, x: item.x + pdx, y: item.y + pdy };
+      }
+      return item;
+    }
+
+    if (item.type === 'wall_block') {
+      const resolved = resolveWallBlock(item, items, defaultThickness);
+      if (resolved && resolved.hostIndex === wallIndex) {
         return { ...item, x: item.x + pdx, y: item.y + pdy };
       }
       return item;

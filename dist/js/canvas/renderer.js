@@ -1194,6 +1194,21 @@ function drawPreview(ctx, scale) {
     drawScaleHandles(ctx, items[selected], scale);
   }
 
+  // Đường dóng khi di chuyển tường bắt neo vào cạnh/góc tường khác
+  if (state.wallSnapGuide) {
+    const [gFrom, gTo] = state.wallSnapGuide;
+    ctx.save();
+    ctx.strokeStyle = '#d92d20';
+    ctx.fillStyle = '#d92d20';
+    ctx.lineWidth = 1.4 / scale;
+    ctx.setLineDash([5 / scale, 4 / scale]);
+    drawLine(ctx, gFrom[0], gFrom[1], gTo[0], gTo[1]);
+    ctx.setLineDash([]);
+    const r = 4.5 / scale;
+    ctx.strokeRect(gTo[0] - r, gTo[1] - r, r * 2, r * 2);
+    ctx.restore();
+  }
+
   const conMeta = getConstructionItemMeta(mode);
   const isCustom = isCustomModelKey(mode);
   const isSymbol = Boolean(SYMBOLS[mode]) || Boolean(conMeta) || isCustom;

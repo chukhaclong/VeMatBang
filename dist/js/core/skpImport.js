@@ -179,7 +179,8 @@ function extractBinarySkpVertices(bytes) {
   const vertices = [];
   const sigUtf16 = [0x43, 0x00, 0x56, 0x00, 0x65, 0x00, 0x72, 0x00, 0x74, 0x00, 0x65, 0x00, 0x78, 0x00];
   const sigAscii = [0x43, 0x56, 0x65, 0x72, 0x74, 0x65, 0x78];
-  const isPlausibleInch = (n) => Number.isFinite(n) && Math.abs(n) <= 4000 && (n === 0 || Math.abs(n) >= 1e-4);
+  const cleanZero = (n) => (Math.abs(n) < 1e-7 ? 0 : n);
+  const isPlausibleInch = (n) => Number.isFinite(n) && Math.abs(n) <= 4000;
   const matchAt = (pos, sig) => {
     if (pos + sig.length + 24 >= bytes.length) return false;
     for (let j = 0; j < sig.length; j++) {
@@ -187,6 +188,33 @@ function extractBinarySkpVertices(bytes) {
     }
     return true;
   };
+
+  // 1. Tìm vị trí đăng ký lớp "CVertex" trong file nhị phân SketchUp (MFC CArchive)
+  let cVertexPos = -1;
+  for (let i = 0; i + 16 < bytes.length; i++) {
+    if (matchAt(i, sigAscii) || matchAt(i, sigUtf16)) {
+      cVertexPos = i;
+      break;
+    }
+  }
+
+  // 2. Đọc các bản ghi CVertex theo header MFC (00 00 03 <flag> 84 + 3 double x, y, z)
+  if (cVertexPos >= 0) {
+    for (let i = cVertexPos; i + 29 <= bytes.length; i++) {
+      if (bytes[i] === 0x00 && bytes[i + 1] === 0x00 && bytes[i + 2] === 0x03 && bytes[i + 4] === 0x84) {
+        const x = cleanZero(view.getFloat64(i + 5, true));
+        const y = cleanZero(view.getFloat64(i + 13, true));
+        const z = cleanZero(view.getFloat64(i + 21, true));
+        if (isPlausibleInch(x) && isPlausibleInch(y) && isPlausibleInch(z)) {
+          vertices.push([x, y, z]);
+        }
+      }
+    }
+  }
+
+  if (vertices.length >= 3) return vertices;
+
+  // 3. Dự phòng cho file .skp đời cũ lặp tên class CVertex trước từng đỉnh
   for (let i = 0; i + 32 < bytes.length; i++) {
     let sigLen = 0;
     if (matchAt(i, sigUtf16)) sigLen = sigUtf16.length;
@@ -194,9 +222,9 @@ function extractBinarySkpVertices(bytes) {
     if (!sigLen) continue;
     const start = i + sigLen;
     for (let off = start; off + 24 <= Math.min(bytes.length, start + 64); off += 1) {
-      const x = view.getFloat64(off, true);
-      const y = view.getFloat64(off + 8, true);
-      const z = view.getFloat64(off + 16, true);
+      const x = cleanZero(view.getFloat64(off, true));
+      const y = cleanZero(view.getFloat64(off + 8, true));
+      const z = cleanZero(view.getFloat64(off + 16, true));
       if (isPlausibleInch(x) && isPlausibleInch(y) && isPlausibleInch(z) && (x !== 0 || y !== 0 || z !== 0)) {
         vertices.push([x, y, z]);
         break;

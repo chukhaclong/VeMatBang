@@ -233,7 +233,7 @@ export function updateModelConfig(key, patch) {
 }
 
 /** Thêm một model / kiểu mới (ví dụ nhập từ file .skp / .dxf) vào danh mục. */
-export function addCustomModel({ label, group = 'other_detail', parentKey = null, layer = null, w = 0.8, h = 0.6, c = 0.8, planEnabled = true, wallEnabled = true, planDxf = null, wallDxf = null }) {
+export function addCustomModel({ label, group = 'other_detail', parentKey = null, layer = null, w = 0.8, h = 0.6, c = 0.8, planEnabled = true, wallEnabled = true, planDxf = null, wallDxf = null, isoDxf = null }) {
   const key = `custom:${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const entry = {
     key,
@@ -249,6 +249,7 @@ export function addCustomModel({ label, group = 'other_detail', parentKey = null
     visibility: computeVisibility(planEnabled, wallEnabled),
     planDxf,
     wallDxf,
+    isoDxf,
   };
   customModels = [...customModels, entry];
   saveCustomModels(customModels);

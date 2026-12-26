@@ -37,9 +37,17 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
   const nx = (x) => (x - minX) / rawW;
   const ny = (y) => (maxY - y) / rawD;
   const nz = (z) => (maxZ - z) / rawH;
+  // Chiếu trục đo Isometric (3D) chuẩn hóa vào [0..1]
+  const isoRaw = (pt) => {
+    const ux = nx(pt[0]) - 0.5;
+    const vy = 0.5 - ny(pt[1]);
+    const zz = 1 - nz(pt[2]);
+    return [(ux - vy) * 0.866, -((ux + vy) * 0.5 + zz * 0.866)];
+  };
 
   const topLines = [];
   const frontLines = [];
+  const isoRawLines = [];
 
   if (edges.length) {
     // Giới hạn tối đa ~600 cạnh đại diện để vẽ 2D mượt mà
@@ -51,6 +59,9 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
       if (!a || !b) continue;
       topLines.push([nx(a[0]), ny(a[1]), nx(b[0]), ny(b[1])]);
       frontLines.push([nx(a[0]), nz(a[2]), nx(b[0]), nz(b[2])]);
+      const ia = isoRaw(a);
+      const ib = isoRaw(b);
+      isoRawLines.push([ia[0], ia[1], ib[0], ib[1]]);
     }
   } else {
     // Nếu chỉ có tập điểm (ví dụ .skp), dựng khung bao + đường chiếu đặc trưng
@@ -62,8 +73,28 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
       const b = vertices[i + step];
       topLines.push([nx(a[0]), ny(a[1]), nx(b[0]), ny(b[1])]);
       frontLines.push([nx(a[0]), nz(a[2]), nx(b[0]), nz(b[2])]);
+      const ia = isoRaw(a);
+      const ib = isoRaw(b);
+      isoRawLines.push([ia[0], ia[1], ib[0], ib[1]]);
     }
   }
+
+  let iMinX = Infinity, iMinY = Infinity, iMaxX = -Infinity, iMaxY = -Infinity;
+  for (const [x1, y1, x2, y2] of isoRawLines) {
+    iMinX = Math.min(iMinX, x1, x2);
+    iMinY = Math.min(iMinY, y1, y2);
+    iMaxX = Math.max(iMaxX, x1, x2);
+    iMaxY = Math.max(iMaxY, y1, y2);
+  }
+  const iSpan = Math.max(1e-4, iMaxX - iMinX, iMaxY - iMinY);
+  const iOffX = (1 - (iMaxX - iMinX) / iSpan) / 2;
+  const iOffY = (1 - (iMaxY - iMinY) / iSpan) / 2;
+  const isoLines = isoRawLines.map(([x1, y1, x2, y2]) => [
+    iOffX + (x1 - iMinX) / iSpan,
+    iOffY + (y1 - iMinY) / iSpan,
+    iOffX + (x2 - iMinX) / iSpan,
+    iOffY + (y2 - iMinY) / iSpan,
+  ]);
 
   const label =
     String(fileName || 'Model 3D')
@@ -77,6 +108,7 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
     c,
     planDxf: { label, w, h, shapes: { lines: topLines, polylines: [], circles: [] } },
     wallDxf: { label, w, h: c, shapes: { lines: frontLines, polylines: [], circles: [] } },
+    isoDxf: { label, w: 1, h: 1, shapes: { lines: isoLines, polylines: [], circles: [] } },
   };
 }
 

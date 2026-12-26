@@ -680,6 +680,11 @@ input[type="color"] {
   margin-bottom: 10px;
 }
 
+#settings-modal .modal-header {
+  cursor: move;
+  user-select: none;
+}
+
 .modal-header h2 {
   margin: 0;
 }
@@ -698,8 +703,9 @@ input[type="color"] {
   font-size: 13px;
 }
 
-.modal.is-models-tab .modal-card {
-  width: min(840px, calc(100vw - 24px));
+.modal.is-models-tab .modal-card,
+#settings-modal.is-models-tab .modal-card {
+  width: min(1160px, calc(100vw - 24px));
 }
 
 .model-subtabs {
@@ -770,6 +776,17 @@ input[type="color"] {
   padding: 6px 8px;
   text-align: left;
   vertical-align: middle;
+  white-space: nowrap;
+}
+
+.model-drc-inputs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.model-drc-inputs input {
+  width: 58px;
 }
 
 .model-catalog-table th {

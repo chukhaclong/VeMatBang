@@ -210,6 +210,55 @@ function drawDxfPreview(ctx, dxf, w, h) {
   ctx.restore();
 }
 
+function drawIsoModelPreview(canvas, model) {
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  ctx.clearRect?.(0, 0, cw, ch);
+  if (model.isoDxf?.shapes) {
+    const scale = Math.min(cw - 8, ch - 8);
+    ctx.save();
+    ctx.translate((cw - scale) / 2, (ch - scale) / 2);
+    ctx.scale(scale, scale);
+    drawDxfPreview(ctx, model.isoDxf, 1, 1);
+    ctx.restore();
+    return;
+  }
+  // Dựng hình hộp 3D ISO mặc định theo tỉ lệ D × R × C
+  const w = Math.max(0.1, model.w || 0.8);
+  const d = Math.max(0.1, model.h || 0.6);
+  const h = Math.max(0.1, model.c || 0.8);
+  const proj = (x, y, z) => [(x - y) * 0.866, -(x + y) * 0.5 - z * 0.866];
+  const pts = [
+    [0, 0, 0], [w, 0, 0], [w, d, 0], [0, d, 0],
+    [0, 0, h], [w, 0, h], [w, d, h], [0, d, h],
+  ].map(([x, y, z]) => proj(x, y, z));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [px, py] of pts) {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  }
+  const s = Math.min((cw - 10) / Math.max(0.1, maxX - minX), (ch - 10) / Math.max(0.1, maxY - minY));
+  const ox = (cw - (maxX - minX) * s) / 2 - minX * s;
+  const oy = (ch - (maxY - minY) * s) / 2 - minY * s;
+  const P = (i) => [ox + pts[i][0] * s, oy + pts[i][1] * s];
+  ctx.save();
+  ctx.strokeStyle = '#25423b';
+  ctx.lineWidth = 1.1;
+  const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+  ctx.beginPath();
+  for (const [a, b] of edges) {
+    const pa = P(a), pb = P(b);
+    ctx.moveTo(pa[0], pa[1]);
+    ctx.lineTo(pb[0], pb[1]);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawMiniModelPreview(canvas, model, modeView = 'plan') {
   const ctx = canvas.getContext?.('2d');
   if (!ctx) return;
@@ -278,51 +327,7 @@ function buildViewCell(model, viewKey) {
     if (!state.hasTypedSize) syncSizeInputForMode(state.mode);
   };
 
-  const uploadLabel = document.createElement('label');
-  uploadLabel.className = 'model-dxf-upload';
-  uploadLabel.textContent = '.skp/.dxf';
-  uploadLabel.title = `Nhập file .skp / .dxf cho ${viewKey === 'plan' ? 'Mặt bằng' : 'Mặt đứng'}`;
-  const fileInput = document.createElement('input');
-  fileInput.type = 'file';
-  fileInput.accept = '.skp,.dxf,.obj,.dae';
-  fileInput.hidden = true;
-  fileInput.onchange = async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    try {
-      const imported = await readImportedModelFile(file);
-      const is3dFile = /\.(skp|obj|dae)$/i.test(file.name);
-      updateModelConfig(
-        model.key,
-        is3dFile
-          ? {
-              w: imported.w,
-              h: imported.h,
-              c: imported.c,
-              planDxf: imported.planDxf,
-              wallDxf: imported.wallDxf,
-              planEnabled: true,
-              wallEnabled: true,
-            }
-          : viewKey === 'plan'
-            ? { planDxf: imported.planDxf, planEnabled: true }
-            : { wallDxf: imported.wallDxf, wallEnabled: true }
-      );
-      renderModelCatalogTable();
-      catalogChangeHandler?.();
-      draw();
-      setNotice(
-        is3dFile
-          ? `Đã nhập model 3D "${file.name}" và tự chiếu Top + Mặt đứng cho ${model.label}.`
-          : `Đã gắn model .DXF cho ${model.label} (${viewKey === 'plan' ? 'Mặt bằng' : 'Mặt đứng'}).`
-      );
-    } catch (err) {
-      setNotice(err.message);
-    }
-  };
-  uploadLabel.append(fileInput);
-
-  wrap.append(preview, uploadLabel);
+  wrap.append(preview);
   td.append(wrap);
   return td;
 }
@@ -359,18 +364,28 @@ export function renderModelCatalogTable() {
 
     const table = document.createElement('table');
     table.className = 'model-catalog-table';
-    table.innerHTML = `<thead><tr><th>Tên / Kiểu</th><th>Model mặt bằng</th><th>Model mặt đứng</th><th>D × R × C (${unit})</th><th>Layer</th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>Tên</th><th>Kiểu</th><th>3D</th><th>Mặt bằng</th><th>Mặt đứng</th><th>D × R × C (${unit})</th><th>Layer</th></tr></thead>`;
     const tbody = document.createElement('tbody');
 
-    const appendModelRow = (model, isVariant = false) => {
+    const appendModelRow = (model, parentModel = null, rowSpanCount = 1) => {
+      const isVariant = Boolean(parentModel);
       const tr = document.createElement('tr');
       if (isVariant) tr.className = 'model-variant-row';
 
-      const nameTd = document.createElement('td');
+      if (!isVariant) {
+        const nameTd = document.createElement('td');
+        if (rowSpanCount > 1) nameTd.rowSpan = rowSpanCount;
+        const nameStrong = document.createElement('strong');
+        nameStrong.textContent = model.label;
+        nameTd.append(nameStrong);
+        tr.append(nameTd);
+      }
+
+      // Cột Kiểu: nơi nhập model 3D (.skp/.obj/.dae/.dxf) hoặc thêm kiểu mới
+      const styleTd = document.createElement('td');
+      const styleWrap = document.createElement('div');
+      styleWrap.className = 'model-cell-view';
       if (isVariant) {
-        const prefix = document.createElement('span');
-        prefix.textContent = '↳ ';
-        prefix.style.opacity = '0.6';
         const nameInp = document.createElement('input');
         nameInp.type = 'text';
         nameInp.className = 'model-variant-name';
@@ -380,19 +395,53 @@ export function renderModelCatalogTable() {
           renameCustomModel(model.key, nameInp.value);
           catalogChangeHandler?.();
         };
-        nameTd.append(prefix, nameInp);
+        styleWrap.append(nameInp);
       } else {
-        const nameStrong = document.createElement('strong');
-        nameStrong.textContent = model.label;
-        nameTd.append(nameStrong);
+        const baseSpan = document.createElement('span');
+        baseSpan.textContent = 'Mặc định';
+        baseSpan.style.color = '#5c726b';
+        styleWrap.append(baseSpan);
       }
+
+      const import3dLabel = document.createElement('label');
+      import3dLabel.className = 'model-dxf-upload';
+      import3dLabel.textContent = '.skp';
+      import3dLabel.title = `Nhập model 3D (.skp/.obj/.dae/.dxf) cho kiểu này`;
+      const import3dInput = document.createElement('input');
+      import3dInput.type = 'file';
+      import3dInput.accept = '.skp,.dxf,.obj,.dae';
+      import3dInput.hidden = true;
+      import3dInput.onchange = async () => {
+        const file = import3dInput.files?.[0];
+        if (!file) return;
+        try {
+          const imported = await readImportedModelFile(file);
+          updateModelConfig(model.key, {
+            w: imported.w,
+            h: imported.h,
+            c: imported.c,
+            planDxf: imported.planDxf,
+            wallDxf: imported.wallDxf,
+            isoDxf: imported.isoDxf || null,
+            planEnabled: true,
+            wallEnabled: true,
+          });
+          renderModelCatalogTable();
+          catalogChangeHandler?.();
+          draw();
+          setNotice(`Đã nhập "${file.name}" và tự tạo 3D ISO + Mặt bằng + Mặt đứng.`);
+        } catch (err) {
+          setNotice(err.message);
+        }
+      };
+      import3dLabel.append(import3dInput);
+      styleWrap.append(import3dLabel);
 
       if (!isVariant) {
         const addStyleLabel = document.createElement('label');
         addStyleLabel.className = 'model-dxf-upload';
-        addStyleLabel.style.marginLeft = '6px';
-        addStyleLabel.textContent = '+ Kiểu .skp';
-        addStyleLabel.title = `Thêm kiểu mới cho ${model.label} từ file .skp (tự tạo Mặt bằng & Mặt đứng)`;
+        addStyleLabel.textContent = '+ Kiểu';
+        addStyleLabel.title = `Thêm kiểu mới cho ${model.label} từ file .skp`;
         const styleFileInput = document.createElement('input');
         styleFileInput.type = 'file';
         styleFileInput.accept = '.skp,.dxf,.obj,.dae';
@@ -414,6 +463,7 @@ export function renderModelCatalogTable() {
               wallEnabled: true,
               planDxf: imported.planDxf,
               wallDxf: imported.wallDxf,
+              isoDxf: imported.isoDxf || null,
             });
             renderModelCatalogTable();
             catalogChangeHandler?.();
@@ -424,14 +474,13 @@ export function renderModelCatalogTable() {
           }
         };
         addStyleLabel.append(styleFileInput);
-        nameTd.append(addStyleLabel);
+        styleWrap.append(addStyleLabel);
       }
 
       if (isCustomModelKey(model.key)) {
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'model-dxf-upload';
-        delBtn.style.marginLeft = '6px';
         delBtn.textContent = '×';
         delBtn.title = 'Xóa model / kiểu này';
         delBtn.onclick = () => {
@@ -439,8 +488,18 @@ export function renderModelCatalogTable() {
           renderModelCatalogTable();
           catalogChangeHandler?.();
         };
-        nameTd.append(delBtn);
+        styleWrap.append(delBtn);
       }
+      styleTd.append(styleWrap);
+
+      // Cột 3D (hiển thị dạng ISO)
+      const isoTd = document.createElement('td');
+      const isoCanvas = document.createElement('canvas');
+      isoCanvas.className = 'model-preview-canvas';
+      isoCanvas.width = 44;
+      isoCanvas.height = 36;
+      drawIsoModelPreview(isoCanvas, model);
+      isoTd.append(isoCanvas);
 
       const planTd = buildViewCell(model, 'plan');
       const wallTd = buildViewCell(model, 'wall');
@@ -460,6 +519,7 @@ export function renderModelCatalogTable() {
           if (Number.isFinite(meters) && meters >= 0.01) {
             updateModelConfig(model.key, { [field]: meters });
             catalogChangeHandler?.();
+            drawIsoModelPreview(isoCanvas, { ...model, [field]: meters });
             if (state.mode === model.key && !state.hasTypedSize) {
               syncSizeInputForMode(model.key);
             }
@@ -476,14 +536,15 @@ export function renderModelCatalogTable() {
       );
       drcTd.append(drcWrap);
 
+      const commonLayer = parentModel ? (parentModel.layer || parentModel.label) : (model.layer || model.label);
       const layerTd = document.createElement('td');
       const layerInput = document.createElement('input');
       layerInput.type = 'text';
       layerInput.className = 'model-layer-input';
-      layerInput.value = model.layer || model.label || '';
-      layerInput.title = 'Tên Layer (mặc định theo tên model)';
+      layerInput.value = model.layer || commonLayer || '';
+      layerInput.title = 'Tên Layer (mặc định theo tên chung của model)';
       layerInput.onchange = () => {
-        const nextLayer = layerInput.value.trim() || model.layer || model.label;
+        const nextLayer = layerInput.value.trim() || commonLayer;
         layerInput.value = nextLayer;
         updateModelConfig(model.key, { layer: nextLayer });
         catalogChangeHandler?.();
@@ -491,14 +552,14 @@ export function renderModelCatalogTable() {
       };
       layerTd.append(layerInput);
 
-      tr.append(nameTd, planTd, wallTd, drcTd, layerTd);
+      tr.append(styleTd, isoTd, planTd, wallTd, drcTd, layerTd);
       tbody.append(tr);
     };
 
     for (const model of grpModels) {
-      appendModelRow(model, false);
       const variants = models.filter((m) => m.parentKey === model.key);
-      for (const v of variants) appendModelRow(v, true);
+      appendModelRow(model, null, 1 + variants.length);
+      for (const v of variants) appendModelRow(v, model, 1);
     }
 
     table.append(tbody);
@@ -594,6 +655,13 @@ export function switchSettingsTab(tabName) {
 
 function openSettingsModal() {
   const modal = $('settings-modal');
+  const card = modal?.querySelector('.modal-card');
+  if (card) {
+    card.style.position = '';
+    card.style.left = '';
+    card.style.top = '';
+    card.style.margin = '';
+  }
   if (modal) modal.hidden = false;
   $('control-size-profile').value = document.body.classList.contains('layout-portrait') ? 'portrait'
     : document.body.classList.contains('layout-landscape') ? 'landscape' : 'desktop';
@@ -617,6 +685,36 @@ export function initSettings() {
   $('settings-modal').onclick = (event) => {
     if (event.target === $('settings-modal')) closeSettingsModal();
   };
+
+  // Kéo tiêu đề bảng Cài đặt để di chuyển cửa sổ tự do trên màn hình
+  const settingsCard = $('settings-modal')?.querySelector('.modal-card');
+  const settingsHeader = settingsCard?.querySelector('.modal-header');
+  if (settingsCard && settingsHeader) {
+    let dragPos = null;
+    settingsHeader.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      const r = settingsCard.getBoundingClientRect();
+      settingsCard.style.position = 'fixed';
+      settingsCard.style.margin = '0';
+      settingsCard.style.left = `${r.left}px`;
+      settingsCard.style.top = `${r.top}px`;
+      dragPos = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      settingsHeader.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+    });
+    settingsHeader.addEventListener('pointermove', (e) => {
+      if (!dragPos || dragPos.id !== e.pointerId) return;
+      const maxX = Math.max(0, window.innerWidth - settingsCard.offsetWidth);
+      const maxY = Math.max(0, window.innerHeight - settingsCard.offsetHeight);
+      settingsCard.style.left = `${Math.max(0, Math.min(maxX, e.clientX - dragPos.dx))}px`;
+      settingsCard.style.top = `${Math.max(0, Math.min(maxY, e.clientY - dragPos.dy))}px`;
+    });
+    const endDrag = (e) => {
+      if (dragPos?.id === e.pointerId) dragPos = null;
+    };
+    settingsHeader.addEventListener('pointerup', endDrag);
+    settingsHeader.addEventListener('pointercancel', endDrag);
+  }
 
   $('settings-tabs').onclick = (event) => {
     const tab = event.target.closest('[data-tab]')?.dataset.tab;

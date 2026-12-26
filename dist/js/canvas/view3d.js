@@ -764,7 +764,7 @@ function addTableLike(scene, frame, w, h, H, topMat, legMat) {
     [ins, h - ins - leg],
     [w - ins - leg, h - ins - leg],
   ]) {
-    scene.addLocalBox(frame, u, u + leg, v, v + leg, 0, H - topT, legMat, { lineWidth: 0.5 });
+    scene.addLocalBox(frame, u, u + leg, v, v + leg, 0, H - topT, legMat, { lineWidth: 0.5, skipTop: true });
   }
 }
 
@@ -1218,7 +1218,6 @@ void main() {
   vec2 dir = len > 1e-4 ? diff / len : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
   ca.xy += perp * aSide * (uLineWidth * 0.5) * (2.0 / uSize) * ca.w;
-  ca.z -= 0.0006 * ca.w;
   gl_Position = ca;
   vColor = aColor;
 }`;
@@ -1420,7 +1419,7 @@ function renderWithGL(scene, cam, viewport) {
   gl.depthFunc(gl.LEQUAL);
   gl.disable(gl.CULL_FACE);
   gl.enable(gl.POLYGON_OFFSET_FILL);
-  gl.polygonOffset(1, 2);
+  gl.polygonOffset(1.5, 3);
 
   // 1. Khối đặc
   gl.disable(gl.BLEND);

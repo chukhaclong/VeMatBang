@@ -779,6 +779,31 @@ function addFurniture(scene, item, defaultWallH) {
   const cfg = getModelConfig(item.type);
   const H = resolveModelHeight(item, cfg);
 
+  if (cfg?.mesh3d?.verts?.length && cfg?.mesh3d?.faces?.length) {
+    const verts = cfg.mesh3d.verts.map(([nx, ny, nz]) => {
+      const p2 = frame(nx * w, ny * h);
+      return [p2[0], p2[1], nz * H];
+    });
+    const col = [0.32, 0.4, 0.37, 1];
+    for (const face of cfg.mesh3d.faces) {
+      const pts3 = face.map((idx) => verts[idx]).filter(Boolean);
+      if (pts3.length < 3) continue;
+      const a = pts3[0], b = pts3[1], c = pts3[2];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+      scene.addFace(pts3, [nx, ny, nz], MATERIALS.wood);
+      for (let i = 0; i < pts3.length; i++) {
+        scene.addEdge(pts3[i], pts3[(i + 1) % pts3.length], col);
+      }
+    }
+    return;
+  }
+
   switch (item.type) {
     case 'stairs': {
       const totalH = defaultWallH;

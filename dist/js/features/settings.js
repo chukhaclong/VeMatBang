@@ -432,6 +432,7 @@ export function renderModelCatalogTable() {
             planDxf: imported.planDxf,
             wallDxf: imported.wallDxf,
             isoDxf: imported.isoDxf || null,
+            mesh3d: imported.mesh3d || null,
             planEnabled: true,
             wallEnabled: true,
           });
@@ -468,6 +469,7 @@ export function renderModelCatalogTable() {
             planDxf: model.planDxf || null,
             wallDxf: model.wallDxf || null,
             isoDxf: model.isoDxf || null,
+            mesh3d: model.mesh3d || null,
           });
           renderModelCatalogTable();
           catalogChangeHandler?.();
@@ -779,6 +781,7 @@ export function initSettings() {
           planDxf: imported.planDxf,
           wallDxf: imported.wallDxf,
           isoDxf: imported.isoDxf || null,
+          mesh3d: imported.mesh3d || null,
         });
         renderModelCatalogTable();
         catalogChangeHandler?.();

@@ -5,7 +5,7 @@
  * - Kích thước thực D × R × C (m) -> `w, h, c`
  */
 
-function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
+function buildProjectedViews(vertices, edges, fileName, unitScale = 1, faces = []) {
   if (!vertices.length) {
     throw new Error('Không tìm thấy dữ liệu đỉnh 3D hợp lệ trong file.');
   }
@@ -96,6 +96,33 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
     iOffY + (y2 - iMinY) / iSpan,
   ]);
 
+  // Đóng gói mesh 3D gọn nhẹ (tối đa ~450 mặt) để dựng đúng hình dáng 3D khi đặt lên bản vẽ
+  let mesh3d = null;
+  if (faces.length) {
+    const fStep = Math.max(1, Math.floor(faces.length / 450));
+    const usedMap = new Map();
+    const verts = [];
+    const compactFaces = [];
+    const mapIdx = (vi) => {
+      if (usedMap.has(vi)) return usedMap.get(vi);
+      const v = vertices[vi];
+      if (!v) return -1;
+      const idx = verts.length;
+      verts.push([
+        Number(nx(v[0]).toFixed(4)),
+        Number(ny(v[1]).toFixed(4)),
+        Number((1 - nz(v[2])).toFixed(4)),
+      ]);
+      usedMap.set(vi, idx);
+      return idx;
+    };
+    for (let i = 0; i < faces.length; i += fStep) {
+      const f = faces[i].map(mapIdx).filter((idx) => idx >= 0);
+      if (f.length >= 3) compactFaces.push(f);
+    }
+    if (compactFaces.length) mesh3d = { verts, faces: compactFaces };
+  }
+
   const label =
     String(fileName || 'Model 3D')
       .replace(/\.(skp|obj|dae)$/i, '')
@@ -109,36 +136,50 @@ function buildProjectedViews(vertices, edges, fileName, unitScale = 1) {
     planDxf: { label, w, h, shapes: { lines: topLines, polylines: [], circles: [] } },
     wallDxf: { label, w, h: c, shapes: { lines: frontLines, polylines: [], circles: [] } },
     isoDxf: { label, w: 1, h: 1, shapes: { lines: isoLines, polylines: [], circles: [] } },
+    mesh3d,
   };
 }
 
-/** Đọc file nhị phân SketchUp (.skp) để trích xuất đỉnh 3D (inch -> mét) và chiếu Top + Mặt đứng. */
-export function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
-  const bytes = new Uint8Array(arrayBuffer);
-  const view = new DataView(arrayBuffer);
-
-  // SketchUp 2021+ dùng định dạng nén ZIP (PK\x03\x04)
-  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
-    throw new Error(
-      'File .SKP này là định dạng nén SketchUp 2021+. Hãy Save As về SketchUp 2017–2020 hoặc Export sang .OBJ / .DAE / .DXF để nhập.'
-    );
+async function unzipSkpEntries(bytes) {
+  if (typeof DecompressionStream === 'undefined') return [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = [];
+  let pos = 0;
+  while (pos + 30 < bytes.length) {
+    if (view.getUint32(pos, true) !== 0x04034b50) {
+      pos += 1;
+      continue;
+    }
+    const method = view.getUint16(pos + 8, true);
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const dataStart = pos + 30 + nameLen + extraLen;
+    if (dataStart + compSize > bytes.length) break;
+    const slice = bytes.slice(dataStart, dataStart + compSize);
+    if (method === 0) {
+      out.push(slice);
+    } else if (method === 8) {
+      try {
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(slice);
+        writer.close();
+        const buf = await new Response(ds.readable).arrayBuffer();
+        out.push(new Uint8Array(buf));
+      } catch {}
+    }
+    pos = dataStart + Math.max(1, compSize);
   }
+  return out;
+}
 
-  // Kiểm tra chữ ký SketchUp Model (UTF-16LE hoặc ASCII)
-  let asciiProbe = '';
-  for (let i = 0; i < Math.min(bytes.length, 96); i++) {
-    if (bytes[i] >= 32 && bytes[i] <= 126) asciiProbe += String.fromCharCode(bytes[i]);
-  }
-  if (!asciiProbe.includes('SketchUp')) {
-    throw new Error('File không đúng định dạng SketchUp (.skp).');
-  }
-
-  // Tìm các marker "CVertex" (cả UTF-16LE lẫn ASCII)
+function extractBinarySkpVertices(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const vertices = [];
   const sigUtf16 = [0x43, 0x00, 0x56, 0x00, 0x65, 0x00, 0x72, 0x00, 0x74, 0x00, 0x65, 0x00, 0x78, 0x00];
   const sigAscii = [0x43, 0x56, 0x65, 0x72, 0x74, 0x65, 0x78];
   const isPlausibleInch = (n) => Number.isFinite(n) && Math.abs(n) <= 4000 && (n === 0 || Math.abs(n) >= 1e-4);
-
   const matchAt = (pos, sig) => {
     if (pos + sig.length + 24 >= bytes.length) return false;
     for (let j = 0; j < sig.length; j++) {
@@ -146,14 +187,11 @@ export function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
     }
     return true;
   };
-
   for (let i = 0; i + 32 < bytes.length; i++) {
     let sigLen = 0;
     if (matchAt(i, sigUtf16)) sigLen = sigUtf16.length;
     else if (matchAt(i, sigAscii)) sigLen = sigAscii.length;
     if (!sigLen) continue;
-
-    // Quét tối đa 64 byte sau tên class để tìm bộ 3 số double (x, y, z)
     const start = i + sigLen;
     for (let off = start; off + 24 <= Math.min(bytes.length, start + 64); off += 1) {
       const x = view.getFloat64(off, true);
@@ -165,20 +203,51 @@ export function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
       }
     }
   }
+  return vertices;
+}
 
+/** Đọc file nhị phân hoặc ZIP SketchUp (.skp) để trích xuất đỉnh 3D (inch -> mét) và chiếu Top + Mặt đứng + ISO. */
+export async function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
+  const bytes = new Uint8Array(arrayBuffer);
+
+  // SketchUp 2021+ dùng định dạng nén ZIP (PK\x03\x04)
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    const entries = await unzipSkpEntries(bytes);
+    const vertices = [];
+    for (const entry of entries) {
+      vertices.push(...extractBinarySkpVertices(entry));
+    }
+    if (vertices.length >= 3) {
+      return buildProjectedViews(vertices, [], fileName, 0.0254);
+    }
+    throw new Error(
+      'File .SKP nén (SketchUp 2021+) không chứa dữ liệu lưới giải mã trực tiếp. Hãy Save As về SketchUp 2017–2020 hoặc Export .OBJ / .DAE.'
+    );
+  }
+
+  let asciiProbe = '';
+  for (let i = 0; i < Math.min(bytes.length, 256); i++) {
+    if (bytes[i] >= 32 && bytes[i] <= 126) asciiProbe += String.fromCharCode(bytes[i]);
+  }
+  if (!asciiProbe.includes('SketchUp')) {
+    throw new Error('File không đúng định dạng SketchUp (.skp).');
+  }
+
+  const vertices = extractBinarySkpVertices(bytes);
   if (vertices.length < 3) {
     throw new Error(
-      'Không đọc được đỉnh 3D từ file .SKP này (có thể đang nén). Hãy lưu dạng SketchUp 2017–2020 hoặc xuất .OBJ / .DAE / .DXF.'
+      'Không đọc được đỉnh 3D từ file .SKP này. Hãy lưu dạng SketchUp 2017–2020 hoặc xuất .OBJ / .DAE / .DXF.'
     );
   }
 
   return buildProjectedViews(vertices, [], fileName, 0.0254);
 }
 
-/** Đọc file 3D Wavefront .OBJ và chiếu tự động Top + Mặt đứng. */
+/** Đọc file 3D Wavefront .OBJ và chiếu tự động Top + Mặt đứng + ISO + mesh 3D. */
 export function parseObjText(text, fileName = 'Model OBJ') {
   const vertices = [];
   const edges = [];
+  const faces = [];
   for (const rawLine of String(text || '').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (line.startsWith('v ')) {
@@ -192,8 +261,12 @@ export function parseObjText(text, fileName = 'Model OBJ') {
         .slice(2)
         .trim()
         .split(/\s+/)
-        .map((tok) => parseInt(tok.split('/')[0], 10) - 1)
-        .filter((idx) => Number.isInteger(idx) && idx >= 0);
+        .map((tok) => {
+          const raw = parseInt(tok.split('/')[0], 10);
+          return raw < 0 ? vertices.length + raw : raw - 1;
+        })
+        .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < vertices.length);
+      if (line.startsWith('f ') && idxs.length >= 3) faces.push(idxs);
       for (let i = 0; i < idxs.length; i++) {
         const next = (i + 1) % idxs.length;
         if (line.startsWith('l ') && i === idxs.length - 1) break;
@@ -206,24 +279,105 @@ export function parseObjText(text, fileName = 'Model OBJ') {
     maxAbs = Math.max(maxAbs, Math.abs(x), Math.abs(y), Math.abs(z));
   }
   const unitScale = maxAbs > 20 ? 0.001 : 1;
-  return buildProjectedViews(vertices, edges, fileName, unitScale);
+  return buildProjectedViews(vertices, edges, fileName, unitScale, faces);
 }
 
-/** Đọc file 3D COLLADA (.dae xuất từ SketchUp) và chiếu tự động Top + Mặt đứng. */
+/** Đọc file 3D COLLADA (.dae xuất từ SketchUp) và chiếu tự động Top + Mặt đứng + ISO + mesh 3D. */
 export function parseDaeText(text, fileName = 'Model DAE') {
-  const match = String(text || '').match(/<float_array[^>]*>([\s\S]*?)<\/float_array>/i);
-  if (!match) {
-    throw new Error('Không tìm thấy dữ liệu hình học 3D trong file .DAE.');
-  }
-  const nums = match[1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+  const src = String(text || '');
+  const unitMatch = src.match(/<unit[^>]*meter=["']([\d.eE+-]+)["']/i);
+  const upMatch = src.match(/<up_axis>\s*(Y_UP|Z_UP)\s*<\/up_axis>/i);
+  const yUp = upMatch?.[1] === 'Y_UP';
+
   const vertices = [];
-  for (let i = 0; i + 2 < nums.length; i += 3) {
-    vertices.push([nums[i], nums[i + 1], nums[i + 2]]);
+  const edges = [];
+  const faces = [];
+
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(src, 'text/xml');
+    const meshes = doc.querySelectorAll('geometry > mesh');
+    for (const mesh of meshes) {
+      const arrays = new Map();
+      for (const arr of mesh.querySelectorAll('source > float_array')) {
+        const id = arr.getAttribute('id');
+        if (!id) continue;
+        arrays.set(id, arr.textContent.trim().split(/\s+/).map(Number).filter(Number.isFinite));
+      }
+      const sourceOf = new Map();
+      for (const s of mesh.querySelectorAll('source')) {
+        const fa = s.querySelector('float_array');
+        if (s.id && fa?.id && arrays.has(fa.id)) sourceOf.set(`#${s.id}`, arrays.get(fa.id));
+      }
+      const vMap = new Map();
+      for (const vEl of mesh.querySelectorAll('vertices')) {
+        const inp = vEl.querySelector('input[semantic="POSITION"]');
+        if (vEl.id && inp) {
+          const arr = sourceOf.get(inp.getAttribute('source'));
+          if (arr) vMap.set(`#${vEl.id}`, arr);
+        }
+      }
+      for (const prim of mesh.querySelectorAll('triangles, polylist')) {
+        const inputs = [...prim.querySelectorAll('input')];
+        const vInput = inputs.find((i) => i.getAttribute('semantic') === 'VERTEX');
+        if (!vInput) continue;
+        const posArr = vMap.get(vInput.getAttribute('source'));
+        if (!posArr?.length) continue;
+        const baseVert = vertices.length;
+        for (let i = 0; i + 2 < posArr.length; i += 3) {
+          const x = posArr[i], y = posArr[i + 1], z = posArr[i + 2];
+          vertices.push(yUp ? [x, z, y] : [x, y, z]);
+        }
+        const stride = Math.max(1, ...inputs.map((i) => Number(i.getAttribute('offset') || 0) + 1));
+        const vOff = Number(vInput.getAttribute('offset') || 0);
+        const pEl = prim.querySelector('p');
+        if (!pEl) continue;
+        const pNums = pEl.textContent.trim().split(/\s+/).map(Number);
+        const vcountEl = prim.querySelector('vcount');
+        const vcounts = vcountEl ? vcountEl.textContent.trim().split(/\s+/).map(Number) : null;
+        let ptr = 0;
+        if (vcounts) {
+          for (const vc of vcounts) {
+            const poly = [];
+            for (let k = 0; k < vc && ptr + vOff < pNums.length; k++) {
+              poly.push(baseVert + pNums[ptr + vOff]);
+              ptr += stride;
+            }
+            if (poly.length >= 3) {
+              faces.push(poly);
+              for (let k = 0; k < poly.length; k++) edges.push([poly[k], poly[(k + 1) % poly.length]]);
+            }
+          }
+        } else {
+          for (let k = 0; k + 2 * stride + vOff < pNums.length; k += 3 * stride) {
+            const tri = [
+              baseVert + pNums[k + vOff],
+              baseVert + pNums[k + stride + vOff],
+              baseVert + pNums[k + 2 * stride + vOff],
+            ];
+            faces.push(tri);
+            edges.push([tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]);
+          }
+        }
+      }
+    }
   }
-  let maxAbs = 0;
-  for (const [x, y, z] of vertices) {
-    maxAbs = Math.max(maxAbs, Math.abs(x), Math.abs(y), Math.abs(z));
+
+  if (!vertices.length) {
+    const match = src.match(/<float_array[^>]*>([\s\S]*?)<\/float_array>/i);
+    if (!match) {
+      throw new Error('Không tìm thấy dữ liệu hình học 3D trong file .DAE.');
+    }
+    const nums = match[1].trim().split(/\s+/).map(Number).filter(Number.isFinite);
+    for (let i = 0; i + 2 < nums.length; i += 3) {
+      vertices.push(yUp ? [nums[i], nums[i + 2], nums[i + 1]] : [nums[i], nums[i + 1], nums[i + 2]]);
+    }
   }
-  const unitScale = maxAbs > 20 ? 0.001 : 1;
-  return buildProjectedViews(vertices, [], fileName, unitScale);
+
+  let unitScale = unitMatch ? Number(unitMatch[1]) : 0;
+  if (!Number.isFinite(unitScale) || unitScale <= 0) {
+    let maxAbs = 0;
+    for (const [x, y, z] of vertices) maxAbs = Math.max(maxAbs, Math.abs(x), Math.abs(y), Math.abs(z));
+    unitScale = maxAbs > 20 ? 0.001 : 1;
+  }
+  return buildProjectedViews(vertices, edges, fileName, unitScale, faces);
 }

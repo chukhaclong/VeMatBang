@@ -1651,11 +1651,11 @@ export function snapMovedModelToObjects(item, items, excludeIndex, scale, defaul
 export function snapWallTranslation(items, index, dx, dy, scale, thickness = WALL_THICKNESS) {
   const wall = items[index];
   const length = Math.hypot(wall.a - wall.x, wall.b - wall.y);
-  if (length < 1e-6) return { dx, dy, guide: null };
+  if (length < 1e-6) return { dx, dy, guides: [] };
   const ux = (wall.a - wall.x) / length;
   const uy = (wall.b - wall.y) / length;
   const offset = -uy * dx + ux * dy;
-  if (Math.abs(offset) < 0.0005) return { dx, dy, guide: null };
+  if (Math.abs(offset) < 0.0005) return { dx, dy, guides: [] };
   const anchors = [
     [wall.x, wall.y], [wall.a, wall.b],
     ...getWallCorners(wall.x, wall.y, wall.a, wall.b, wall.align, wall.thickness ?? thickness).corners,
@@ -1664,16 +1664,18 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
   const targetWalls = getMiteredWalls(others, thickness);
   let best = offset;
   let bestDistance = 12 / scale;
-  let bestGuide = null;
+  const candidates = [];
 
   for (const [x, y] of anchors) {
     const consider = (tx, ty) => {
       const candidate = -uy * (tx - x) + ux * (ty - y);
       const distance = Math.abs(candidate - offset);
       if (distance > bestDistance) return;
-      best = candidate;
-      bestDistance = distance;
-      bestGuide = [[x - uy * candidate, y + ux * candidate], [tx, ty]];
+      candidates.push({ x, y, tx, ty, candidate, distance });
+      if (distance < Math.abs(best - offset) || bestDistance === 12 / scale) {
+        best = candidate;
+        bestDistance = distance;
+      }
     };
     const point = findObjectSnapPoint(others, [x - uy * offset, y + ux * offset], scale, thickness, targetWalls);
     if (point && Math.abs(ux * (point[0] - x) + uy * (point[1] - y)) <= 0.001) consider(...point);
@@ -1690,7 +1692,22 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
       }
     }
   }
-  return { dx: -uy * best, dy: ux * best, guide: bestGuide };
+
+  const guides = [];
+  if (candidates.length && Math.abs(best - offset) < 12 / scale) {
+    const seen = new Set();
+    for (const c of candidates) {
+      if (Math.abs(c.candidate - best) > 0.002) continue;
+      const fx = c.x - uy * best;
+      const fy = c.y + ux * best;
+      const key = `${Math.round(fx * 50)}:${Math.round(fy * 50)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      guides.push([[fx, fy], [c.tx, c.ty]]);
+      if (guides.length >= 4) break;
+    }
+  }
+  return { dx: -uy * best, dy: ux * best, guides };
 }
 
 /** Làm tròn tọa độ theo bước lưới khi chế độ bắt điểm bật. */

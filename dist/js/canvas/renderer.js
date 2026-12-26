@@ -1210,18 +1210,19 @@ function drawPreview(ctx, scale) {
     drawScaleHandles(ctx, items[selected], scale);
   }
 
-  // Đường dóng khi di chuyển tường bắt neo vào cạnh/góc tường khác (nét đứt màu xanh lá)
-  if (state.wallSnapGuide) {
-    const [gFrom, gTo] = state.wallSnapGuide;
+  // Đường dóng khi di chuyển tường bắt neo vào cạnh/góc tường khác (nét đứt màu xanh lá, hỗ trợ nhiều điểm)
+  if (state.wallSnapGuides?.length) {
     ctx.save();
     ctx.strokeStyle = '#16a34a';
     ctx.fillStyle = '#16a34a';
     ctx.lineWidth = 1.4 / scale;
-    ctx.setLineDash([5 / scale, 4 / scale]);
-    drawLine(ctx, gFrom[0], gFrom[1], gTo[0], gTo[1]);
-    ctx.setLineDash([]);
     const r = 4.5 / scale;
-    ctx.strokeRect(gTo[0] - r, gTo[1] - r, r * 2, r * 2);
+    for (const [gFrom, gTo] of state.wallSnapGuides) {
+      ctx.setLineDash([5 / scale, 4 / scale]);
+      drawLine(ctx, gFrom[0], gFrom[1], gTo[0], gTo[1]);
+      ctx.setLineDash([]);
+      ctx.strokeRect(gTo[0] - r, gTo[1] - r, r * 2, r * 2);
+    }
     ctx.restore();
   }
 

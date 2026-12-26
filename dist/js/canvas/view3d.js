@@ -375,7 +375,7 @@ function collectWallOpenings(wall, planItems, defaultThickness, wallH) {
   const len = getWallLength(wall);
   const ops = [];
   for (const item of planItems) {
-    if (item.type !== 'door' && item.type !== 'window') continue;
+    if (item.type !== 'door' && item.type !== 'window' && item.type !== 'opening') continue;
     const seg = getWallOpenings(wall.item, [item], defaultThickness)[0];
     if (!seg) continue;
     const s0 = Math.max(0, Math.min(len, seg.start));

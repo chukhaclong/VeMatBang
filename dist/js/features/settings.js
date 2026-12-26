@@ -11,6 +11,7 @@ import {
   isCustomModelKey,
   MODEL_GROUPS,
   removeCustomModel,
+  renameCustomModel,
   updateModelConfig,
 } from '../core/modelCatalog.js';
 import { onSync, setCoords, setNotice, state, sync } from '../core/state.js';
@@ -146,6 +147,7 @@ async function readImportedModelFile(file) {
   };
 }
 let activeModelSubTab = 'door';
+let activeFurnitureRoom = 'living';
 
 const MODEL_SUBTAB_GROUPS = {
   door: ['door'],
@@ -330,13 +332,21 @@ export function renderModelCatalogTable() {
   if (!container) return;
   container.innerHTML = '';
 
+  const roomTabsEl = $('furniture-room-tabs');
+  if (roomTabsEl) {
+    roomTabsEl.hidden = activeModelSubTab !== 'furniture';
+  }
+
   const models = getAllCatalogModels(getAllConstructionLibraryItems());
-  const allowedGroups = MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['door'];
+  const allowedGroups =
+    activeModelSubTab === 'furniture'
+      ? [activeFurnitureRoom]
+      : MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['door'];
   const unit = state.settings.unit;
 
   for (const grpId of allowedGroups) {
     const grpMeta = MODEL_GROUPS.find((g) => g.id === grpId);
-    const grpModels = models.filter((m) => m.group === grpId);
+    const grpModels = models.filter((m) => m.group === grpId && !m.parentKey);
     if (!grpModels.length && allowedGroups.length > 1) continue;
 
     const section = document.createElement('div');
@@ -349,23 +359,81 @@ export function renderModelCatalogTable() {
 
     const table = document.createElement('table');
     table.className = 'model-catalog-table';
-    table.innerHTML = `<thead><tr><th>Tên</th><th>Model mặt bằng</th><th>Model mặt đứng</th><th>D × R × C (${unit})</th><th>Layer</th></tr></thead>`;
+    table.innerHTML = `<thead><tr><th>Tên / Kiểu</th><th>Model mặt bằng</th><th>Model mặt đứng</th><th>D × R × C (${unit})</th><th>Layer</th></tr></thead>`;
     const tbody = document.createElement('tbody');
 
-    for (const model of grpModels) {
+    const appendModelRow = (model, isVariant = false) => {
       const tr = document.createElement('tr');
+      if (isVariant) tr.className = 'model-variant-row';
 
       const nameTd = document.createElement('td');
-      const nameStrong = document.createElement('strong');
-      nameStrong.textContent = model.label;
-      nameTd.append(nameStrong);
+      if (isVariant) {
+        const prefix = document.createElement('span');
+        prefix.textContent = '↳ ';
+        prefix.style.opacity = '0.6';
+        const nameInp = document.createElement('input');
+        nameInp.type = 'text';
+        nameInp.className = 'model-variant-name';
+        nameInp.value = model.label;
+        nameInp.title = 'Tên kiểu model';
+        nameInp.onchange = () => {
+          renameCustomModel(model.key, nameInp.value);
+          catalogChangeHandler?.();
+        };
+        nameTd.append(prefix, nameInp);
+      } else {
+        const nameStrong = document.createElement('strong');
+        nameStrong.textContent = model.label;
+        nameTd.append(nameStrong);
+      }
+
+      if (!isVariant) {
+        const addStyleLabel = document.createElement('label');
+        addStyleLabel.className = 'model-dxf-upload';
+        addStyleLabel.style.marginLeft = '6px';
+        addStyleLabel.textContent = '+ Kiểu .skp';
+        addStyleLabel.title = `Thêm kiểu mới cho ${model.label} từ file .skp (tự tạo Mặt bằng & Mặt đứng)`;
+        const styleFileInput = document.createElement('input');
+        styleFileInput.type = 'file';
+        styleFileInput.accept = '.skp,.dxf,.obj,.dae';
+        styleFileInput.hidden = true;
+        styleFileInput.onchange = async () => {
+          const file = styleFileInput.files?.[0];
+          if (!file) return;
+          try {
+            const imported = await readImportedModelFile(file);
+            addCustomModel({
+              label: imported.label || `${model.label} kiểu mới`,
+              group: model.group,
+              parentKey: model.key,
+              layer: model.layer || model.label,
+              w: imported.w,
+              h: imported.h,
+              c: imported.c,
+              planEnabled: true,
+              wallEnabled: true,
+              planDxf: imported.planDxf,
+              wallDxf: imported.wallDxf,
+            });
+            renderModelCatalogTable();
+            catalogChangeHandler?.();
+            draw();
+            setNotice(`Đã thêm kiểu "${imported.label}" cho ${model.label}.`);
+          } catch (err) {
+            setNotice(err.message);
+          }
+        };
+        addStyleLabel.append(styleFileInput);
+        nameTd.append(addStyleLabel);
+      }
+
       if (isCustomModelKey(model.key)) {
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'model-dxf-upload';
         delBtn.style.marginLeft = '6px';
         delBtn.textContent = '×';
-        delBtn.title = 'Xóa model DXF';
+        delBtn.title = 'Xóa model / kiểu này';
         delBtn.onclick = () => {
           removeCustomModel(model.key);
           renderModelCatalogTable();
@@ -412,10 +480,10 @@ export function renderModelCatalogTable() {
       const layerInput = document.createElement('input');
       layerInput.type = 'text';
       layerInput.className = 'model-layer-input';
-      layerInput.value = model.layer || '';
-      layerInput.title = 'Tên Layer / Group dùng cho bật tắt hiển thị và di chuyển nhóm';
+      layerInput.value = model.layer || model.label || '';
+      layerInput.title = 'Tên Layer (mặc định theo tên model)';
       layerInput.onchange = () => {
-        const nextLayer = layerInput.value.trim() || model.layer;
+        const nextLayer = layerInput.value.trim() || model.layer || model.label;
         layerInput.value = nextLayer;
         updateModelConfig(model.key, { layer: nextLayer });
         catalogChangeHandler?.();
@@ -425,6 +493,12 @@ export function renderModelCatalogTable() {
 
       tr.append(nameTd, planTd, wallTd, drcTd, layerTd);
       tbody.append(tr);
+    };
+
+    for (const model of grpModels) {
+      appendModelRow(model, false);
+      const variants = models.filter((m) => m.parentKey === model.key);
+      for (const v of variants) appendModelRow(v, true);
     }
 
     table.append(tbody);
@@ -552,6 +626,15 @@ export function initSettings() {
   const modelsPanel = document.querySelector('[data-tab-panel="models"]');
   if (modelsPanel) {
     modelsPanel.addEventListener('click', (event) => {
+      const roomBtn = event.target.closest('[data-room-tab]');
+      if (roomBtn) {
+        activeFurnitureRoom = roomBtn.dataset.roomTab;
+        for (const b of modelsPanel.querySelectorAll('[data-room-tab]')) {
+          b.classList.toggle('active', b === roomBtn);
+        }
+        renderModelCatalogTable();
+        return;
+      }
       const btn = event.target.closest('[data-model-tab]');
       if (!btn) return;
       activeModelSubTab = btn.dataset.modelTab;

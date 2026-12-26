@@ -2804,3 +2804,51 @@ body.layout-portrait header .freehand-toggle {
 #sheet.is-narrow.has-top-action-dock :is(#model-tools, #block-tools):not(.user-docked) {
   top: calc(var(--portrait-toolbar-row) + var(--view-dock-shift));
 }
+
+/* Tab nhỏ các phòng nội thất dưới dòng tab chính trong Cài đặt / Model 2D */
+.model-room-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0 10px;
+  border-bottom: 1px solid var(--border, #dce5e1);
+  margin-bottom: 8px;
+}
+
+.model-room-tab-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #cbd8d3);
+  background: #f5f9f7;
+  color: #25423b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.model-room-tab-btn.active {
+  background: #0f6b57;
+  color: #ffffff;
+  border-color: #0f6b57;
+}
+
+.model-variant-row td:first-child {
+  padding-left: 20px;
+}
+
+.model-variant-name {
+  width: 118px;
+  padding: 3px 6px;
+  border: 1px solid #cbd8d3;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.furniture-variant-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid #cbe0d8;
+  margin: 2px 0 4px 4px;
+}

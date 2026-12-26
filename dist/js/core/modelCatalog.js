@@ -201,7 +201,7 @@ export function getModelConfig(key, fallbackGroup = 'other_detail', fallbackLabe
   const merged = {
     ...rawBase,
     c: rawBase.c ?? getDefaultElevationHeight(key),
-    layer: rawBase.layer ?? getDefaultLayerForGroup(rawBase.group),
+    layer: rawBase.layer ?? (rawBase.parentKey ? getModelConfig(rawBase.parentKey).layer : rawBase.label) ?? getDefaultLayerForGroup(rawBase.group),
     ...custom,
   };
   const planEnabled =
@@ -210,7 +210,7 @@ export function getModelConfig(key, fallbackGroup = 'other_detail', fallbackLabe
     custom.wallEnabled ?? (merged.visibility === 'wall' || merged.visibility === 'both');
   return {
     ...merged,
-    layer: merged.layer || getDefaultLayerForGroup(merged.group),
+    layer: merged.layer || merged.label || getDefaultLayerForGroup(merged.group),
     planEnabled,
     wallEnabled,
     visibility: computeVisibility(planEnabled, wallEnabled),
@@ -232,13 +232,15 @@ export function updateModelConfig(key, patch) {
   saveCatalogOverrides(overrides);
 }
 
-/** Thêm một model mới (ví dụ nhập từ file .dxf) vào danh mục. */
-export function addCustomModel({ label, group = 'other_detail', w = 0.8, h = 0.6, c = 0.8, planEnabled = true, wallEnabled = true, planDxf = null, wallDxf = null }) {
+/** Thêm một model / kiểu mới (ví dụ nhập từ file .skp / .dxf) vào danh mục. */
+export function addCustomModel({ label, group = 'other_detail', parentKey = null, layer = null, w = 0.8, h = 0.6, c = 0.8, planEnabled = true, wallEnabled = true, planDxf = null, wallDxf = null }) {
   const key = `custom:${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const entry = {
     key,
-    label: label || 'Model DXF',
+    label: label || 'Model 3D',
     group,
+    parentKey,
+    layer: layer || label || getDefaultLayerForGroup(group),
     w,
     h,
     c,
@@ -251,6 +253,13 @@ export function addCustomModel({ label, group = 'other_detail', w = 0.8, h = 0.6
   customModels = [...customModels, entry];
   saveCustomModels(customModels);
   return entry;
+}
+
+export function renameCustomModel(key, nextLabel) {
+  const label = (nextLabel || '').trim();
+  if (!label) return;
+  customModels = customModels.map((m) => (m.key === key ? { ...m, label } : m));
+  saveCustomModels(customModels);
 }
 
 export function removeCustomModel(key) {

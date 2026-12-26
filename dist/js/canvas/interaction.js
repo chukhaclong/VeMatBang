@@ -901,9 +901,9 @@ function onPointerMove(event) {
         const snapRes = snapWallTranslation(origItems, index, dx, dy, state.viewport.scale, wallThickness);
         dx = snapRes.dx;
         dy = snapRes.dy;
-        state.wallSnapGuide = snapRes.guide;
+        state.wallSnapGuides = snapRes.guides;
       } else {
-        state.wallSnapGuide = null;
+        state.wallSnapGuides = null;
       }
       if (Math.hypot(dx, dy) > 0.0005) {
         state.moveDrag.hasMoved = true;
@@ -1248,7 +1248,7 @@ function finishMoveOrPan(event) {
     const { origItem, origItems, hasMoved } = state.moveDrag;
     state.moveDrag = null;
     state.snappedVertex = null;
-    state.wallSnapGuide = null;
+    state.wallSnapGuides = null;
     if (hasMoved) {
       const movedItems = state.items;
       // Khôi phục bản gốc trước khi commitChange để undo lưu đúng trạng thái trước khi kéo

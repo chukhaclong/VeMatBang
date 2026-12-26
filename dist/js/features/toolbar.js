@@ -606,9 +606,20 @@ export function rebuildToolDocks() {
       heading.textContent = category.label;
       col.append(heading);
 
-      for (const model of catModels) {
+      const parents = catModels.filter((m) => !m.parentKey);
+      for (const model of parents) {
         const btn = createButton(col, model.label, () => selectDockModel(model.key), `mode-${model.key}`);
         btn.classList.toggle('active', state.mode === model.key);
+        const variants = catModels.filter((m) => m.parentKey === model.key);
+        if (variants.length) {
+          const vWrap = document.createElement('div');
+          vWrap.className = 'furniture-variant-group';
+          for (const v of variants) {
+            const vBtn = createButton(vWrap, v.label, () => selectDockModel(v.key), `mode-${v.key}`);
+            vBtn.classList.toggle('active', state.mode === v.key);
+          }
+          col.append(vWrap);
+        }
       }
       furnitureDock.append(col);
     }

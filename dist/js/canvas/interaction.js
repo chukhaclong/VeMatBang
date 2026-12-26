@@ -333,6 +333,28 @@ function getSelectionIndexAt(px, py) {
   return idx;
 }
 
+function getScaleHandleCursor(item, handle) {
+  const baseDeg = ((item.angle || 0) + (handle.axis === 'h' ? 90 : 0)) % 180;
+  const deg = (baseDeg + 180) % 180;
+  if (deg < 22.5 || deg >= 157.5) return 'ew-resize';
+  if (deg < 67.5) return 'nwse-resize';
+  if (deg < 112.5) return 'ns-resize';
+  return 'nesw-resize';
+}
+
+function findScaleHandleAt(clientX, clientY) {
+  if (state.viewMode !== 'plan' && state.viewMode !== 'top') return null;
+  if (state.mode === 'rotate' || state.selected < 0) return null;
+  const selItem = state.items[state.selected];
+  if (!selItem) return null;
+  const [px, py] = screenToWorld(clientX, clientY, false);
+  const tol = 10 / state.viewport.scale;
+  const handle = getModelScaleHandles(selItem).find(
+    (hd) => Math.hypot(hd.x - px, hd.y - py) <= tol
+  );
+  return handle ? { item: selItem, handle } : null;
+}
+
 function handleSelection(event) {
   const [px, py] = screenToWorld(event.clientX, event.clientY, false);
   state.selected = getSelectionIndexAt(px, py);
@@ -589,6 +611,26 @@ function onPointerDown(event) {
     return;
   }
 
+  if (event.button === 0) {
+    const hitScale = findScaleHandleAt(event.clientX, event.clientY);
+    if (hitScale) {
+      state.scaleDrag = {
+        pointerId: event.pointerId,
+        index: state.selected,
+        handleKey: hitScale.handle.key,
+        origItem: structuredClone(hitScale.item),
+        origItems: structuredClone(state.items),
+        hasMoved: false,
+      };
+      canvas.style.cursor = getScaleHandleCursor(hitScale.item, hitScale.handle);
+      canvas.setPointerCapture?.(event.pointerId);
+      setNotice('Kéo để thay đổi kích thước (bắt điểm vào tường / khung model khác).');
+      event.preventDefault();
+      draw();
+      return;
+    }
+  }
+
   if (state.mode === 'move' || state.dimInputMode) {
     if (canEditDim && state.viewMode === 'plan' && event.button === 0) {
       const dimHit = findPlanWallLengthDim(event);
@@ -598,35 +640,10 @@ function onPointerDown(event) {
         return;
       }
     }
-  if (state.mode === 'move' || state.mode === 'select') {
-    const selItem = state.selected >= 0 ? state.items[state.selected] : null;
-    if (selItem && event.button === 0) {
-      const [px, py] = screenToWorld(event.clientX, event.clientY, false);
-      const tol = 10 / state.viewport.scale;
-      const hitHandle = getModelScaleHandles(selItem).find(
-        (hd) => Math.hypot(hd.x - px, hd.y - py) <= tol
-      );
-      if (hitHandle) {
-        state.scaleDrag = {
-          pointerId: event.pointerId,
-          index: state.selected,
-          handleKey: hitHandle.key,
-          origItem: structuredClone(selItem),
-          origItems: structuredClone(state.items),
-          hasMoved: false,
-        };
-        canvas.setPointerCapture?.(event.pointerId);
-        setNotice('Kéo để thay đổi kích thước (bắt điểm vào tường / khung model khác).');
-        event.preventDefault();
-        draw();
-        return;
-      }
-    }
     if (state.mode === 'move') {
       handleMoveStart(event);
       return;
     }
-  }
   }
 
   if (state.mode === 'rotate') {
@@ -1047,6 +1064,11 @@ function onPointerMove(event) {
 
   state.hover = screenToWorld(event.clientX, event.clientY, true);
   state.hoverRaw = screenToWorld(event.clientX, event.clientY, false);
+  const canvas = $('plan');
+  if (canvas) {
+    const hitScale = findScaleHandleAt(event.clientX, event.clientY);
+    canvas.style.cursor = hitScale ? getScaleHandleCursor(hitScale.item, hitScale.handle) : '';
+  }
   setCoords(state.hover);
   draw();
 }
@@ -1136,6 +1158,8 @@ function finishMoveOrPan(event) {
     const { origItems, hasMoved } = state.scaleDrag;
     state.scaleDrag = null;
     state.snappedVertex = null;
+    const canvas = $('plan');
+    if (canvas) canvas.style.cursor = '';
     if (hasMoved) {
       const nextItems = state.items;
       state.items = origItems;

@@ -1128,7 +1128,7 @@ function drawScaleHandles(ctx, item, scale) {
   ctx.lineWidth = 1.6 / scale;
   ctx.strokeStyle = COLORS.strokeActive;
   for (const hd of handles) {
-    ctx.fillStyle = activeKey === hd.key ? COLORS.strokeActive : '#ffffff';
+    ctx.fillStyle = activeKey === hd.key ? '#facc15' : '#ffffff';
     ctx.fillRect(hd.x - half, hd.y - half, half * 2, half * 2);
     ctx.strokeRect(hd.x - half, hd.y - half, half * 2, half * 2);
   }
@@ -1190,7 +1190,7 @@ function drawPreview(ctx, scale) {
     return;
   }
 
-  if ((mode === 'move' || mode === 'select') && selected >= 0 && items[selected]) {
+  if ((state.viewMode === 'plan' || state.viewMode === 'top') && selected >= 0 && items[selected]) {
     drawScaleHandles(ctx, items[selected], scale);
   }
 

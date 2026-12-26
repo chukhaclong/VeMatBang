@@ -17,6 +17,8 @@ import {
   findSelectedIndex,
   findColumnAt,
   findWallFaceForDirection,
+  findModelSnapTarget,
+  getModelScaleHandles,
   getCardinalDirectionLetter,
   getWallLayersForDirection,
   getDefaultStandingPoint,
@@ -45,6 +47,7 @@ import {
   projectPointOnRay,
   snapDoorToWall,
   snapItemToWallFaces,
+  snapMovedModelToObjects,
   snapWallTranslation,
   snapWindowToWall,
 } from '../core/geometry.js';
@@ -595,10 +598,35 @@ function onPointerDown(event) {
         return;
       }
     }
+  if (state.mode === 'move' || state.mode === 'select') {
+    const selItem = state.selected >= 0 ? state.items[state.selected] : null;
+    if (selItem && event.button === 0) {
+      const [px, py] = screenToWorld(event.clientX, event.clientY, false);
+      const tol = 10 / state.viewport.scale;
+      const hitHandle = getModelScaleHandles(selItem).find(
+        (hd) => Math.hypot(hd.x - px, hd.y - py) <= tol
+      );
+      if (hitHandle) {
+        state.scaleDrag = {
+          pointerId: event.pointerId,
+          index: state.selected,
+          handleKey: hitHandle.key,
+          origItem: structuredClone(selItem),
+          origItems: structuredClone(state.items),
+          hasMoved: false,
+        };
+        canvas.setPointerCapture?.(event.pointerId);
+        setNotice('Kéo để thay đổi kích thước (bắt điểm vào tường / khung model khác).');
+        event.preventDefault();
+        draw();
+        return;
+      }
+    }
     if (state.mode === 'move') {
       handleMoveStart(event);
       return;
     }
+  }
   }
 
   if (state.mode === 'rotate') {
@@ -728,6 +756,60 @@ function onPointerMove(event) {
       return;
     }
     if (state.drag?.id === event.pointerId) draw();
+    return;
+  }
+
+  // Scale model bằng 2 cặp điểm kiểu SketchUp
+  if (state.scaleDrag?.pointerId === event.pointerId) {
+    const sd = state.scaleDrag;
+    const orig = sd.origItem;
+    const [w0, h0] = getItemSize(orig);
+    const rad = ((orig.angle || 0) * Math.PI) / 180;
+    const ux = Math.cos(rad), uy = Math.sin(rad);
+    const vx = -Math.sin(rad), vy = Math.cos(rad);
+    const raw = screenToWorld(event.clientX, event.clientY, false);
+    const snapPt =
+      state.settings.objectSnap !== false
+        ? findModelSnapTarget(sd.origItems, sd.index, raw, state.viewport.scale, state.settings.wallThickness)
+        : null;
+    state.snappedVertex = snapPt;
+    const p = snapPt || raw;
+
+    let anchor, ax;
+    if (sd.handleKey === 'right') {
+      anchor = [orig.x, orig.y];
+      ax = [ux, uy];
+    } else if (sd.handleKey === 'left') {
+      anchor = [orig.x + ux * w0, orig.y + uy * w0];
+      ax = [-ux, -uy];
+    } else if (sd.handleKey === 'bottom') {
+      anchor = [orig.x, orig.y];
+      ax = [vx, vy];
+    } else {
+      anchor = [orig.x + vx * h0, orig.y + vy * h0];
+      ax = [-vx, -vy];
+    }
+
+    const proj = (p[0] - anchor[0]) * ax[0] + (p[1] - anchor[1]) * ax[1];
+    const newSize = Math.max(0.05, Math.round(proj * 1000) / 1000);
+    let next = { ...orig };
+    if (sd.handleKey === 'right') {
+      next.w = newSize;
+    } else if (sd.handleKey === 'left') {
+      next.x = orig.x + ux * (w0 - newSize);
+      next.y = orig.y + uy * (w0 - newSize);
+      next.w = newSize;
+    } else if (sd.handleKey === 'bottom') {
+      next.h = newSize;
+    } else {
+      next.x = orig.x + vx * (h0 - newSize);
+      next.y = orig.y + vy * (h0 - newSize);
+      next.h = newSize;
+    }
+
+    sd.hasMoved = true;
+    state.items = sd.origItems.map((it, i) => (i === sd.index ? next : it));
+    draw();
     return;
   }
 
@@ -920,6 +1002,11 @@ function onPointerMove(event) {
     let moved = { ...origItem, x: origItem.x + dx, y: origItem.y + dy };
     if (!state.lockedDir && state.settings.objectSnap) {
       moved = snapItemToWallFaces(moved, state.items, wallThickness, snapRadius);
+      const snappedObj = snapMovedModelToObjects(moved, origItems, index, state.viewport.scale, wallThickness);
+      moved = snappedObj.item;
+      state.snappedVertex = snappedObj.snapPt;
+    } else {
+      state.snappedVertex = null;
     }
 
     if (Math.hypot(moved.x - origItem.x, moved.y - origItem.y) > 0.0005) {
@@ -1045,9 +1132,25 @@ function finishMoveOrPan(event) {
     }
   }
 
+  if (state.scaleDrag?.pointerId === event.pointerId) {
+    const { origItems, hasMoved } = state.scaleDrag;
+    state.scaleDrag = null;
+    state.snappedVertex = null;
+    if (hasMoved) {
+      const nextItems = state.items;
+      state.items = origItems;
+      commitChange(nextItems, { keepSelected: true });
+      setNotice('Đã thay đổi kích thước model.');
+    } else {
+      draw();
+    }
+    return;
+  }
+
   if (state.moveDrag?.pointerId === event.pointerId) {
     const { origItem, origItems, hasMoved } = state.moveDrag;
     state.moveDrag = null;
+    state.snappedVertex = null;
     if (hasMoved) {
       const movedItems = state.items;
       // Khôi phục bản gốc trước khi commitChange để undo lưu đúng trạng thái trước khi kéo

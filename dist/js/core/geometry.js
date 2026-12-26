@@ -1559,13 +1559,92 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
         [0, top + h],
         [w / 2, top + h / 2],
       ];
+      const worldCorners = localPts.slice(0, 4).map(([u, v]) => [
+        item.x + u * cos - v * sin,
+        item.y + u * sin + v * cos,
+      ]);
       for (const [u, v] of localPts) {
         checkVertex([item.x + u * cos - v * sin, item.y + u * sin + v * cos]);
+      }
+      // Bắt điểm lên 4 cạnh khung của model khác
+      for (let i = 0; i < 4; i++) {
+        const edgePt = closestPointOnSegment(point, worldCorners[i], worldCorners[(i + 1) % 4]);
+        const dist = Math.hypot(edgePt[0] - point[0], edgePt[1] - point[1]);
+        if (dist <= bestEdgeDist) {
+          bestEdgeDist = dist;
+          bestEdge = edgePt;
+        }
       }
     }
   }
 
   return bestVertex || bestEdge;
+}
+
+/** Kiểm tra model có hỗ trợ 2 cặp điểm scale 2D kiểu SketchUp (không tính tường, cửa, cột, dim). */
+export function isScalableFurniture(item) {
+  return Boolean(
+    item &&
+      !['wall', 'door', 'window', 'column', 'dimension', 'wall_block', 'wall_item'].includes(item.type)
+  );
+}
+
+/** Trả về 4 điểm tay nắm scale (2 cặp: Dài và Rộng) nằm ở trung điểm 4 cạnh của model. */
+export function getModelScaleHandles(item) {
+  if (!isScalableFurniture(item)) return [];
+  const [w, h] = getItemSize(item);
+  const rad = ((item.angle || 0) * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const vx = -Math.sin(rad);
+  const vy = Math.cos(rad);
+  return [
+    { key: 'left', axis: 'w', x: item.x + vx * (h / 2), y: item.y + vy * (h / 2) },
+    { key: 'right', axis: 'w', x: item.x + ux * w + vx * (h / 2), y: item.y + uy * w + vy * (h / 2) },
+    { key: 'top', axis: 'h', x: item.x + ux * (w / 2), y: item.y + uy * (w / 2) },
+    { key: 'bottom', axis: 'h', x: item.x + ux * (w / 2) + vx * h, y: item.y + uy * (w / 2) + vy * h },
+  ];
+}
+
+/** Tìm điểm bắt dính gần nhất trên tường hoặc khung model khác (bỏ qua chính model đang kéo/scale). */
+export function findModelSnapTarget(items, excludeIndex, point, scale, defaultThickness = WALL_THICKNESS) {
+  const others = items.filter((_, i) => i !== excludeIndex);
+  return findObjectSnapPoint(others, point, scale, defaultThickness);
+}
+
+/** Bắt dính 4 góc và 4 trung điểm cạnh của model đang di chuyển vào tường / khung model khác. */
+export function snapMovedModelToObjects(item, items, excludeIndex, scale, defaultThickness = WALL_THICKNESS) {
+  const [w, h] = getItemSize(item);
+  const rad = ((item.angle || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const testLocal = [
+    [0, 0], [w, 0], [w, h], [0, h],
+    [w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2],
+  ];
+  const others = items.filter((_, i) => i !== excludeIndex);
+  let bestDist = Infinity;
+  let bestDx = 0;
+  let bestDy = 0;
+  let bestSnapPt = null;
+  for (const [lu, lv] of testLocal) {
+    const wx = item.x + lu * cos - lv * sin;
+    const wy = item.y + lu * sin + lv * cos;
+    const snap = findObjectSnapPoint(others, [wx, wy], scale, defaultThickness);
+    if (!snap) continue;
+    const d = Math.hypot(snap[0] - wx, snap[1] - wy);
+    if (d < bestDist) {
+      bestDist = d;
+      bestDx = snap[0] - wx;
+      bestDy = snap[1] - wy;
+      bestSnapPt = snap;
+    }
+  }
+  if (!bestSnapPt) return { item, snapPt: null };
+  return {
+    item: { ...item, x: item.x + bestDx, y: item.y + bestDy },
+    snapPt: bestSnapPt,
+  };
 }
 
 /** Bắt góc hoặc đầu tường khi kéo, giữ phương dịch vuông góc với trục tường. */

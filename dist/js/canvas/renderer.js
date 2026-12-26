@@ -17,6 +17,7 @@ import {
   getElevationRoomSpan,
   getItemSize,
   getMiteredWalls,
+  getModelScaleHandles,
   getWallPlanOutline,
   getOutwardWallSign,
   getPlanBounds,
@@ -1107,6 +1108,33 @@ function drawRotatePivots(ctx, item, scale) {
   });
 }
 
+function drawScaleHandles(ctx, item, scale) {
+  const handles = getModelScaleHandles(item);
+  if (!handles.length) return;
+  const [w, h] = getItemSize(item);
+  const rad = ((item.angle || 0) * Math.PI) / 180;
+  ctx.save();
+  ctx.translate(item.x, item.y);
+  ctx.rotate(rad);
+  ctx.strokeStyle = COLORS.strokeActive;
+  ctx.lineWidth = 1.2 / scale;
+  ctx.setLineDash([4 / scale, 3 / scale]);
+  ctx.strokeRect(0, 0, w, h);
+  ctx.restore();
+
+  const half = 4.5 / scale;
+  const activeKey = state.scaleDrag?.handleKey;
+  ctx.save();
+  ctx.lineWidth = 1.6 / scale;
+  ctx.strokeStyle = COLORS.strokeActive;
+  for (const hd of handles) {
+    ctx.fillStyle = activeKey === hd.key ? COLORS.strokeActive : '#ffffff';
+    ctx.fillRect(hd.x - half, hd.y - half, half * 2, half * 2);
+    ctx.strokeRect(hd.x - half, hd.y - half, half * 2, half * 2);
+  }
+  ctx.restore();
+}
+
 function drawPreview(ctx, scale) {
   const { mode, hover, start, lockedDir, snappedVertex, selected, items } = state;
 
@@ -1160,6 +1188,10 @@ function drawPreview(ctx, scale) {
   if (mode === 'rotate' && selected >= 0) {
     drawRotatePivots(ctx, items[selected], scale);
     return;
+  }
+
+  if ((mode === 'move' || mode === 'select') && selected >= 0 && items[selected]) {
+    drawScaleHandles(ctx, items[selected], scale);
   }
 
   const conMeta = getConstructionItemMeta(mode);

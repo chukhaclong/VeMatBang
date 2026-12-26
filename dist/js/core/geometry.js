@@ -227,7 +227,7 @@ export function getWallOpenings(wallItem, items, defaultThickness = WALL_THICKNE
 
   const raw = [];
   for (const item of items) {
-    if (item.type !== 'door' && item.type !== 'window') continue;
+    if (item.type !== 'door' && item.type !== 'window' && item.type !== 'opening') continue;
     const [w] = getItemSize(item);
     const rad = (item.angle * Math.PI) / 180;
     const ox = Math.cos(rad);
@@ -1548,7 +1548,7 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
     } else {
       // 2. Bắt điểm theo 4 điểm góc + tâm của model
       const [w, h] = getItemSize(item);
-      const top = item.type === 'window' ? -h / 2 : 0;
+      const top = item.type === 'window' || item.type === 'opening' ? -h / 2 : 0;
       const rad = ((item.angle || 0) * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
@@ -1585,7 +1585,7 @@ export function findObjectSnapPoint(items, point, scale, defaultThickness = WALL
 export function isScalableFurniture(item) {
   return Boolean(
     item &&
-      !['wall', 'door', 'window', 'column', 'dimension', 'wall_block', 'wall_item'].includes(item.type)
+      !['wall', 'door', 'window', 'opening', 'column', 'dimension', 'wall_block', 'wall_item'].includes(item.type)
   );
 }
 
@@ -1682,6 +1682,7 @@ export function snapWallTranslation(items, index, dx, dy, scale, thickness = WAL
       for (let i = 0; i < corners.length; i++) {
         const [ax, ay] = corners[i];
         const [bx, by] = corners[(i + 1) % corners.length];
+        consider(ax, ay);
         const span = ux * (bx - ax) + uy * (by - ay);
         if (Math.abs(span) < 1e-9) continue;
         const t = (ux * (x - ax) + uy * (y - ay)) / span;
@@ -1804,7 +1805,7 @@ export function findSelectedIndex(items, px, py, scale, activeWallIndex = -1) {
 
 /** Bước góc xoay (độ) cho phép theo từng loại đối tượng: tường = 0, cửa đi = 180, còn lại = 90. */
 export function getRotateStep(type) {
-  if (type === 'wall' || type === 'window') return 0;
+  if (type === 'wall' || type === 'window' || type === 'opening') return 0;
   if (type === 'door') return 180;
   return 90;
 }
@@ -2255,7 +2256,7 @@ function getWallDimTrimRangeAuto(wallItem, items, defaultThickness = WALL_THICKN
  * Kiểm tra xem cửa đi/cửa sổ có đang gắn trên đoạn tường `wallItem` hay không.
  */
 function isOpeningOnWall(item, wallItem, defaultThickness = WALL_THICKNESS) {
-  if (item.type !== 'door' && item.type !== 'window') return false;
+  if (item.type !== 'door' && item.type !== 'window' && item.type !== 'opening') return false;
   const dx = wallItem.a - wallItem.x;
   const dy = wallItem.b - wallItem.y;
   const len = Math.hypot(dx, dy);
@@ -2588,7 +2589,7 @@ export function moveWallWithConnected(
       };
     }
 
-    if (item.type === 'door' || item.type === 'window') {
+    if (item.type === 'door' || item.type === 'window' || item.type === 'opening') {
       if (isOpeningOnWall(item, target, defaultThickness)) {
         return { ...item, x: item.x + pdx, y: item.y + pdy };
       }

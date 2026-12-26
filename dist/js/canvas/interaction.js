@@ -221,17 +221,17 @@ function handleModelClick(point) {
     return;
   }
 
-  // Cửa sổ & Cửa đi trên mặt bằng: chạm vào tường để đặt ngay (tự nhận góc tường; cửa đi ấn Tab đổi hướng mở cánh)
-  if (state.mode === 'window' || state.mode === 'door') {
+  // Cửa sổ, Đục tường rỗng & Cửa đi trên mặt bằng: chạm vào tường để đặt ngay (tự nhận góc tường; cửa đi ấn Tab đổi 4 góc mở cánh)
+  if (state.mode === 'window' || state.mode === 'opening' || state.mode === 'door') {
     let newItem = {
       type: state.mode,
       x: point[0],
       y: point[1],
       angle: 0,
       w: size.w,
-      h: state.mode === 'window' ? state.settings.wallThickness : size.h,
+      h: state.mode === 'window' || state.mode === 'opening' ? state.settings.wallThickness : size.h,
     };
-    if (state.mode === 'window') {
+    if (state.mode === 'window' || state.mode === 'opening') {
       newItem = snapWindowToWall(newItem, point, state.items, state.settings.wallThickness, 1.5);
     } else {
       const swIdx = state.doorSwingIndex || 0;
@@ -951,7 +951,7 @@ function onPointerMove(event) {
       return;
     }
 
-    if (origItem.type === 'window') {
+    if (origItem.type === 'window' || origItem.type === 'opening') {
       if (state.viewMode === 'wall' && state.activeWallView) {
         // Ở chế độ mặt đứng, cửa sổ chỉ di chuyển lên/xuống theo cao độ tường, khóa di chuyển ngang
         const wallH = state.settings.wallHeight;

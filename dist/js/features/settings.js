@@ -437,6 +437,8 @@ function applySettingsToDom() {
   const s = state.settings;
   const showGridEl = $('show-grid');
   if (showGridEl) showGridEl.checked = s.showGrid !== false;
+  const showShadowsEl = $('show-shadows');
+  if (showShadowsEl) showShadowsEl.checked = Boolean(s.showShadows);
   $('dims').checked = s.showDims;
   $('show-unit').checked = s.showUnit;
   $('snap').checked = s.gridSnap;
@@ -609,6 +611,8 @@ export function initSettings() {
   }
 
   // Tab Đơn Vị
+  const showShadowsEl = $('show-shadows');
+  if (showShadowsEl) showShadowsEl.onchange = (e) => updateSetting({ showShadows: e.target.checked });
   $('dims').onchange = (e) => updateSetting({ showDims: e.target.checked });
   $('show-unit').onchange = (e) => updateSetting({ showUnit: e.target.checked });
   $('snap').onchange = (e) => updateSetting({ gridSnap: e.target.checked });

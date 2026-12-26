@@ -663,6 +663,22 @@ function renderSymbol(ctx, item, active, items = []) {
     return;
   }
 
+  if (item.type === 'opening') {
+    const top = -height / 2;
+    ctx.fillStyle = COLORS.background;
+    ctx.fillRect(0, top - 0.02, width, height + 0.04);
+    ctx.strokeStyle = active ? COLORS.strokeActive : COLORS.strokeDefault;
+    drawLine(ctx, 0, top, 0, top + height);
+    drawLine(ctx, width, top, width, top + height);
+    if (active) {
+      ctx.save();
+      ctx.setLineDash([0.08, 0.06]);
+      ctx.strokeRect(0, top, width, height);
+      ctx.restore();
+    }
+    return;
+  }
+
   const top = item.type === 'window' ? -height / 2 : 0;
   ctx.fillRect(0, top, width, height);
   ctx.strokeRect(0, top, width, height);
@@ -861,7 +877,7 @@ export function renderPlanItems(ctx, items, scale, selectedIndex = -1) {
   // Cửa đi / cửa sổ bị ẩn vẫn giữ lỗ đục trên tường (giống chế độ 3D), chỉ không vẽ model cửa.
   items.forEach((item, index) => {
     if (item.type !== 'wall' && item.type !== 'wall_item' && item.type !== 'wall_block' && item.type !== 'dimension') {
-      const isOpening = item.type === 'door' || item.type === 'window';
+      const isOpening = item.type === 'door' || item.type === 'window' || item.type === 'opening';
       const hidden =
         !isLayerVisible(getItemLayer(item)) || (isOpening && !isModelVisibleInView(item.type, 'plan', 'door'));
       if (hidden) {
@@ -1194,12 +1210,12 @@ function drawPreview(ctx, scale) {
     drawScaleHandles(ctx, items[selected], scale);
   }
 
-  // Đường dóng khi di chuyển tường bắt neo vào cạnh/góc tường khác
+  // Đường dóng khi di chuyển tường bắt neo vào cạnh/góc tường khác (nét đứt màu xanh lá)
   if (state.wallSnapGuide) {
     const [gFrom, gTo] = state.wallSnapGuide;
     ctx.save();
-    ctx.strokeStyle = '#d92d20';
-    ctx.fillStyle = '#d92d20';
+    ctx.strokeStyle = '#16a34a';
+    ctx.fillStyle = '#16a34a';
     ctx.lineWidth = 1.4 / scale;
     ctx.setLineDash([5 / scale, 4 / scale]);
     drawLine(ctx, gFrom[0], gFrom[1], gTo[0], gTo[1]);
@@ -1343,7 +1359,7 @@ function drawPreview(ctx, scale) {
     } else if (hover && isSymbol) {
       ctx.globalAlpha = 0.6;
       let previewItem = buildPreviewItem(hover[0], hover[1], 0);
-      if (mode === 'window') {
+      if (mode === 'window' || mode === 'opening') {
         previewItem = snapWindowToWall(previewItem, hover, items, state.settings.wallThickness, 1.5);
       } else if (mode === 'door') {
         const swIdx = state.doorSwingIndex || 0;

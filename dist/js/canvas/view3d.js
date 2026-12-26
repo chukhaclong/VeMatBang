@@ -354,7 +354,7 @@ function makeItemFrame(item) {
  * `elevY` là khoảng cách từ đỉnh tường tới đỉnh lỗ; cửa đi mặc định chạm sàn.
  */
 function getOpeningZ(item, wallH) {
-  const isDoor = item?.type === 'door';
+  const isDoor = item?.type === 'door' || item?.type === 'opening';
   const defaultH = isDoor ? Math.min(2.1, wallH) : Math.min(1.2, wallH * 0.45);
   const openH = Math.max(0.2, Math.min(wallH, item?.elevH ?? defaultH));
   const defaultY = isDoor ? wallH - openH : Math.max(0.2, wallH - 2.1);
@@ -1549,10 +1549,41 @@ export function buildWallDims3D(items) {
     settings.dimTextPos === 'center' ? 0 : (settings.dimTextPos === 'inside' ? -1 : 1) * (0.06 + DIM_TEXT_H / 2);
   const tick = 0.05;
 
+  // Gom các tường liên thông (chạm/giao nhau) thành từng khối nhà/phòng độc lập
+  // để hai phòng tách rời không nhận nhầm khoảng sân ở giữa là "bên trong".
+  const wallComp = new Map();
+  const wallList = planItems.map((it, idx) => (it.type === 'wall' ? { it, idx } : null)).filter(Boolean);
+  const segDist = (p, w) => {
+    const wx = w.a - w.x, wy = w.b - w.y;
+    const l2 = wx * wx + wy * wy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - w.x) * wx + (p[1] - w.y) * wy) / l2));
+    return Math.hypot(p[0] - (w.x + wx * t), p[1] - (w.y + wy * t));
+  };
+  const wallsTouch = (a, b) =>
+    segDist([a.x, a.y], b) < 0.08 || segDist([a.a, a.b], b) < 0.08 ||
+    segDist([b.x, b.y], a) < 0.08 || segDist([b.a, b.b], a) < 0.08;
+  let compId = 0;
+  for (const w of wallList) {
+    if (wallComp.has(w.idx)) continue;
+    const cid = compId++;
+    const q = [w];
+    wallComp.set(w.idx, cid);
+    while (q.length) {
+      const cur = q.shift();
+      for (const nxt of wallList) {
+        if (!wallComp.has(nxt.idx) && wallsTouch(cur.it, nxt.it)) {
+          wallComp.set(nxt.idx, cid);
+          q.push(nxt);
+        }
+      }
+    }
+  }
+
   const isTopView = state.viewMode === 'top';
   const coplanarGroups = getCoplanarWallDimGroups(planItems, defaultThickness);
   for (const group of coplanarGroups) {
     const wall = group.wall;
+    const myComp = wallComp.get(group.repIndex);
     const dx = wall.a - wall.x;
     const dy = wall.b - wall.y;
     const len = Math.hypot(dx, dy);
@@ -1579,10 +1610,11 @@ export function buildWallDims3D(items) {
         (wall.y + wall.b) / 2 + ny * (bodyOffset + 0.05),
       ];
       let hitsOtherWall = false;
-      for (const ow of planItems) {
+      for (const [owIdx, ow] of planItems.entries()) {
         if (ow.type !== 'wall') continue;
+        if (myComp != null && wallComp.get(owIdx) !== myComp) continue;
         // Không tính các đoạn tường cùng nằm trong nhóm nối thẳng với `wall`
-        if (group.memberIndices.includes(planItems.indexOf(ow))) continue;
+        if (group.memberIndices.includes(owIdx)) continue;
         const odx = ow.a - ow.x;
         const ody = ow.b - ow.y;
         const den = nx * ody - ny * odx;
@@ -2792,14 +2824,14 @@ export function buildScene3D(items, { isGhostWall = () => false, isGhostAt = nul
     if (!isLayerVisible(getItemLayer(item))) continue;
     const itemIndex = items.indexOf(item);
     beginObject(itemLabel(item), `obj-${objIndex++}`, itemIndex);
-    if (item.type === 'door' || item.type === 'window') {
+    if (item.type === 'door' || item.type === 'window' || item.type === 'opening') {
       const host = findHostWall(item, miteredWalls, wallThickness);
       if (isGhostAt) {
         if (host) scene.setGhost(isGhostWall(host));
         else setGhostAtItem(item);
       }
       if (item.type === 'door') addDoor(scene, item, host, defaultWallH);
-      else addWindow(scene, item, host, defaultWallH);
+      else if (item.type === 'window') addWindow(scene, item, host, defaultWallH);
       const seg = host && getWallOpenings(host.item, [item], wallThickness)[0];
       if (seg) {
         const wallH = host.item.height ?? defaultWallH;
@@ -2899,7 +2931,7 @@ export function drawTop3DView(ctx, viewport, items) {
   state.view3dDimHitboxes = [];
   state.view3dScaleHandles = [];
 
-  drawShadows(ctx, cam, scene.shadows);
+  if (state.settings?.showShadows) drawShadows(ctx, cam, scene.shadows);
 
   const glCanvas = renderWithGL(scene, cam, viewport);
   if (glCanvas) ctx.drawImage(glCanvas, 0, 0, width, height);

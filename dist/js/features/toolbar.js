@@ -111,8 +111,8 @@ function getModeHint(mode) {
     const tag = state.wallAlign === 'inner' ? 'Trong (Tr)' : 'Ngoài (Ng)';
     return `Tường [${tag} · Tab đổi Ng / Tr]: chạm điểm đầu, chọn hướng, nhập chiều dài rồi Enter.`;
   }
-  if (mode === 'window' && state.viewMode === 'plan') {
-    return 'Cửa sổ: chạm vào tường để đặt trực tiếp (tự nhận góc tường).';
+  if ((mode === 'window' || mode === 'opening') && state.viewMode === 'plan') {
+    return `${MODES[mode]}: chạm vào tường để đặt trực tiếp (tự nhận góc tường).`;
   }
   if (mode === 'door' && state.viewMode === 'plan') {
     const idx = state.doorSwingIndex || 0;

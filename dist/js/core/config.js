@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   wallHeight: 2.7,
   topViewScale: 100,
   modelEdgePt: 1,
+  showShadows: false,
   dimOffset: 0.06,
   dimEndpoint: 'slash',
   dimAlignToLine: true,
@@ -48,6 +49,7 @@ export const MODES = {
   wall: 'Tường',
   door: 'Cửa đi',
   window: 'Cửa sổ',
+  opening: 'Đục tường rỗng',
   stairs: 'Cầu thang',
   table: 'Bàn',
   chair: 'Ghế',
@@ -67,7 +69,7 @@ export const MODES = {
 };
 
 /** Danh mục cửa (dưới nút Cửa). */
-export const DOOR_ITEMS = ['door', 'window'];
+export const DOOR_ITEMS = ['door', 'window', 'opening'];
 
 /** Danh mục nội thất phân theo phòng (dưới nút Nội thất). */
 export const FURNITURE_CATEGORIES = [
@@ -92,6 +94,7 @@ export const FURNITURE_CATEGORIES = [
 export const SYMBOLS = {
   door: [0.9, 0.9],
   window: [1.2, 0.16],
+  opening: [1.0, 0.16],
   stairs: [1, 2.6],
   table: [1.4, 0.8],
   chair: [0.8, 0.8],

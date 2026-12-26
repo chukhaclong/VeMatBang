@@ -503,11 +503,12 @@ function renderStairsDetails(ctx, width, height) {
 
 function drawSymbolLabel(ctx, item, w, h) {
   const effectiveType = item.modelType || item.type;
-  if (effectiveType === 'window' || effectiveType === 'door') return;
+  if (effectiveType === 'window' || effectiveType === 'door' || effectiveType === 'opening') return;
+  const cfg = getModelConfig(effectiveType);
   const label =
     effectiveType === 'construction'
       ? item.code || item.label
-      : item.label || MODES[effectiveType];
+      : item.label || MODES[effectiveType] || cfg?.label;
   if (!label) return;
 
   const fontSize = Math.max(0.06, Math.min(0.14, h * 0.3, (w * 0.88) / Math.max(label.length * 0.52, 1)));
@@ -765,6 +766,9 @@ export function renderItem(ctx, item, scale, active = false, items = []) {
     const [w, h] = getItemSize(item);
     ctx.rotate((item.angle * Math.PI) / 180);
     drawDxfGeometry(ctx, dxf, w, h);
+    if (state.viewMode !== 'wall') {
+      drawSymbolLabel(ctx, { ...item, label: cfg?.label || item.label }, w, h);
+    }
     ctx.restore();
     return;
   }

@@ -23,6 +23,15 @@ import { syncSizeInputForMode } from './wallBuilder.js';
 
 let catalogChangeHandler = null;
 
+function showSettingsNotice(msg, isError = false) {
+  setNotice(msg);
+  const el = $('settings-notice');
+  if (el) {
+    el.textContent = msg || '';
+    el.classList.toggle('is-error', Boolean(isError));
+  }
+}
+
 const controlProfiles = ['desktop', 'portrait', 'landscape'];
 const controlSizes = ['tool', 'direction', 'keypad'];
 
@@ -429,52 +438,42 @@ export function renderModelCatalogTable() {
           renderModelCatalogTable();
           catalogChangeHandler?.();
           draw();
-          setNotice(`Đã nhập "${file.name}" và tự tạo 3D ISO + Mặt bằng + Mặt đứng.`);
+          showSettingsNotice(`Đã nhập "${file.name}" và tự tạo 3D ISO + Mặt bằng + Mặt đứng.`);
         } catch (err) {
-          setNotice(err.message);
+          showSettingsNotice(err.message, true);
         }
       };
       import3dLabel.append(import3dInput);
       styleWrap.append(import3dLabel);
 
       if (!isVariant) {
-        const addStyleLabel = document.createElement('label');
-        addStyleLabel.className = 'model-dxf-upload';
-        addStyleLabel.textContent = '+ Kiểu';
-        addStyleLabel.title = `Thêm kiểu mới cho ${model.label} từ file .skp`;
-        const styleFileInput = document.createElement('input');
-        styleFileInput.type = 'file';
-        styleFileInput.accept = '.skp,.dxf,.obj,.dae';
-        styleFileInput.hidden = true;
-        styleFileInput.onchange = async () => {
-          const file = styleFileInput.files?.[0];
-          if (!file) return;
-          try {
-            const imported = await readImportedModelFile(file);
-            addCustomModel({
-              label: imported.label || `${model.label} kiểu mới`,
-              group: model.group,
-              parentKey: model.key,
-              layer: model.layer || model.label,
-              w: imported.w,
-              h: imported.h,
-              c: imported.c,
-              planEnabled: true,
-              wallEnabled: true,
-              planDxf: imported.planDxf,
-              wallDxf: imported.wallDxf,
-              isoDxf: imported.isoDxf || null,
-            });
-            renderModelCatalogTable();
-            catalogChangeHandler?.();
-            draw();
-            setNotice(`Đã thêm kiểu "${imported.label}" cho ${model.label}.`);
-          } catch (err) {
-            setNotice(err.message);
-          }
+        const addStyleBtn = document.createElement('button');
+        addStyleBtn.type = 'button';
+        addStyleBtn.className = 'model-dxf-upload';
+        addStyleBtn.textContent = '+ Kiểu';
+        addStyleBtn.title = `Thêm kiểu mới cho ${model.label}`;
+        addStyleBtn.onclick = () => {
+          const existingCount = models.filter((m) => m.parentKey === model.key).length;
+          const styleName = `${model.label} · Kiểu ${existingCount + 2}`;
+          addCustomModel({
+            label: styleName,
+            group: model.group,
+            parentKey: model.key,
+            layer: model.layer || model.label,
+            w: model.w || 0.8,
+            h: model.h || 0.6,
+            c: model.c || 0.8,
+            planEnabled: true,
+            wallEnabled: model.wallEnabled,
+            planDxf: model.planDxf || null,
+            wallDxf: model.wallDxf || null,
+            isoDxf: model.isoDxf || null,
+          });
+          renderModelCatalogTable();
+          catalogChangeHandler?.();
+          showSettingsNotice(`Đã thêm "${styleName}". Nhấn .skp ở dòng mới để nhập model 3D.`);
         };
-        addStyleLabel.append(styleFileInput);
-        styleWrap.append(addStyleLabel);
+        styleWrap.append(addStyleBtn);
       }
 
       if (isCustomModelKey(model.key)) {
@@ -682,6 +681,21 @@ export function initSettings() {
 
   $('open-settings').onclick = openSettingsModal;
   $('settings-close').onclick = closeSettingsModal;
+  const applyBtn = $('settings-apply');
+  if (applyBtn) {
+    applyBtn.onclick = () => {
+      const modal = $('settings-modal');
+      if (document.activeElement && modal?.contains(document.activeElement)) {
+        document.activeElement.blur?.();
+      }
+      saveSettings(state.settings);
+      catalogChangeHandler?.();
+      sync();
+      draw();
+      showSettingsNotice('Đã áp dụng cài đặt.');
+      closeSettingsModal();
+    };
+  }
   $('settings-modal').onclick = (event) => {
     if (event.target === $('settings-modal')) closeSettingsModal();
   };
@@ -750,7 +764,10 @@ export function initSettings() {
       if (!file) return;
       try {
         const imported = await readImportedModelFile(file);
-        const defaultGroup = (MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['other_detail'])[0];
+        const defaultGroup =
+          activeModelSubTab === 'furniture'
+            ? activeFurnitureRoom
+            : (MODEL_SUBTAB_GROUPS[activeModelSubTab] || ['other_detail'])[0];
         addCustomModel({
           label: imported.label,
           group: defaultGroup,
@@ -761,12 +778,13 @@ export function initSettings() {
           wallEnabled: true,
           planDxf: imported.planDxf,
           wallDxf: imported.wallDxf,
+          isoDxf: imported.isoDxf || null,
         });
         renderModelCatalogTable();
         catalogChangeHandler?.();
-        setNotice(`Đã nhập model "${imported.label}" (tự chiếu Mặt bằng & Mặt đứng).`);
+        showSettingsNotice(`Đã nhập model "${imported.label}" (tự chiếu 3D ISO + Mặt bằng & Mặt đứng).`);
       } catch (err) {
-        setNotice(err.message);
+        showSettingsNotice(err.message, true);
       } finally {
         dxfImportInput.value = '';
       }

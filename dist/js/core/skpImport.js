@@ -117,33 +117,45 @@ export function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
   const bytes = new Uint8Array(arrayBuffer);
   const view = new DataView(arrayBuffer);
 
+  // SketchUp 2021+ dùng định dạng nén ZIP (PK\x03\x04)
+  if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+    throw new Error(
+      'File .SKP này là định dạng nén SketchUp 2021+. Hãy Save As về SketchUp 2017–2020 hoặc Export sang .OBJ / .DAE / .DXF để nhập.'
+    );
+  }
+
   // Kiểm tra chữ ký SketchUp Model (UTF-16LE hoặc ASCII)
   let asciiProbe = '';
-  for (let i = 0; i < Math.min(bytes.length, 64); i++) {
+  for (let i = 0; i < Math.min(bytes.length, 96); i++) {
     if (bytes[i] >= 32 && bytes[i] <= 126) asciiProbe += String.fromCharCode(bytes[i]);
   }
   if (!asciiProbe.includes('SketchUp')) {
     throw new Error('File không đúng định dạng SketchUp (.skp).');
   }
 
-  // Tìm các marker UTF-16LE "CVertex" (43 00 56 00 65 00 72 00 74 00 65 00 78 00)
+  // Tìm các marker "CVertex" (cả UTF-16LE lẫn ASCII)
   const vertices = [];
-  const sig = [0x43, 0x00, 0x56, 0x00, 0x65, 0x00, 0x72, 0x00, 0x74, 0x00, 0x65, 0x00, 0x78, 0x00];
+  const sigUtf16 = [0x43, 0x00, 0x56, 0x00, 0x65, 0x00, 0x72, 0x00, 0x74, 0x00, 0x65, 0x00, 0x78, 0x00];
+  const sigAscii = [0x43, 0x56, 0x65, 0x72, 0x74, 0x65, 0x78];
   const isPlausibleInch = (n) => Number.isFinite(n) && Math.abs(n) <= 4000 && (n === 0 || Math.abs(n) >= 1e-4);
 
-  for (let i = 0; i + sig.length + 32 < bytes.length; i++) {
-    let match = true;
+  const matchAt = (pos, sig) => {
+    if (pos + sig.length + 24 >= bytes.length) return false;
     for (let j = 0; j < sig.length; j++) {
-      if (bytes[i + j] !== sig[j]) {
-        match = false;
-        break;
-      }
+      if (bytes[pos + j] !== sig[j]) return false;
     }
-    if (!match) continue;
+    return true;
+  };
 
-    // Quét tối đa 48 byte sau tên class để tìm bộ 3 số double (x, y, z)
-    const start = i + sig.length;
-    for (let off = start; off + 24 <= Math.min(bytes.length, start + 48); off += 2) {
+  for (let i = 0; i + 32 < bytes.length; i++) {
+    let sigLen = 0;
+    if (matchAt(i, sigUtf16)) sigLen = sigUtf16.length;
+    else if (matchAt(i, sigAscii)) sigLen = sigAscii.length;
+    if (!sigLen) continue;
+
+    // Quét tối đa 64 byte sau tên class để tìm bộ 3 số double (x, y, z)
+    const start = i + sigLen;
+    for (let off = start; off + 24 <= Math.min(bytes.length, start + 64); off += 1) {
       const x = view.getFloat64(off, true);
       const y = view.getFloat64(off + 8, true);
       const z = view.getFloat64(off + 16, true);
@@ -156,7 +168,7 @@ export function parseSkpBuffer(arrayBuffer, fileName = 'Model SKP') {
 
   if (vertices.length < 3) {
     throw new Error(
-      'File .SKP này dùng cấu trúc nén phiên bản mới. Hãy lưu lại dạng SketchUp 2017–2020 hoặc xuất .OBJ / .DAE để nhập.'
+      'Không đọc được đỉnh 3D từ file .SKP này (có thể đang nén). Hãy lưu dạng SketchUp 2017–2020 hoặc xuất .OBJ / .DAE / .DXF.'
     );
   }
 

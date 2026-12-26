@@ -2869,3 +2869,25 @@ body.layout-portrait header .freehand-toggle {
   border-left: 2px solid #cbe0d8;
   margin: 2px 0 4px 4px;
 }
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.settings-notice {
+  font-size: 12px;
+  color: var(--teal);
+  min-height: 16px;
+}
+
+.settings-notice.is-error {
+  color: #d92d20;
+  font-weight: 600;
+}

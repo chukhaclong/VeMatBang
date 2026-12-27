@@ -529,40 +529,70 @@ export function getWallSideBumpDepth(wallItem, items, side, defaultThickness = W
 }
 
 /**
- * Nhận diện nét vẽ tay thành một đoạn tường thẳng: hướng theo đường thẳng khớp nhất với nét vẽ (bắt về các góc
- * 0° / 45° / 90°… nếu lệch dưới 8°), từ điểm đầu nét tới hình chiếu điểm cuối. Trả về { start, end } hoặc null.
+ * Nhận diện nét vẽ tay thành một đoạn tường thẳng:
+ * - Khi bật `lockX` và `lockY`: khoá vào trục gần nhất trong 2 trục ngang (0°/180°) hoặc dọc (90°/270°).
+ * - Khi chỉ bật `lockX`: khoá cứng song song cạnh ngang màn hình (trục X).
+ * - Khi chỉ bật `lockY`: khoá cứng vuông góc cạnh ngang màn hình (trục Y).
+ * - Khi tắt cả 2: hướng theo đường thẳng khớp nhất với nét vẽ (PCA, bắt góc 0° / 45° / 90°… nếu lệch dưới 8°).
+ * Trả về { start, end, length } hoặc null.
  */
-export function recognizeFreehandWall(points, start = points?.[0]) {
+export function recognizeFreehandWall(points, start = points?.[0], options = {}) {
   if (!points || points.length < 2 || !start) return null;
   const last = points[points.length - 1];
-  // Hướng chính: phân tích thành phần chính (PCA) của các điểm nét vẽ
-  const n = points.length;
-  const cx = points.reduce((sum, p) => sum + p[0], 0) / n;
-  const cy = points.reduce((sum, p) => sum + p[1], 0) / n;
-  let sxx = 0;
-  let syy = 0;
-  let sxy = 0;
-  for (const [x, y] of points) {
-    sxx += (x - cx) ** 2;
-    syy += (y - cy) ** 2;
-    sxy += (x - cx) * (y - cy);
+  const dx = last[0] - start[0];
+  const dy = last[1] - start[1];
+  const lockX = Boolean(options?.lockX);
+  const lockY = Boolean(options?.lockY);
+
+  let ux;
+  let uy;
+
+  if (lockX && lockY) {
+    // Khoá vuông góc / song song với cạnh màn hình (chọn trục có độ dịch chuyển lớn hơn)
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      ux = dx >= 0 ? 1 : -1;
+      uy = 0;
+    } else {
+      ux = 0;
+      uy = dy >= 0 ? 1 : -1;
+    }
+  } else if (lockX) {
+    ux = dx >= 0 ? 1 : -1;
+    uy = 0;
+  } else if (lockY) {
+    ux = 0;
+    uy = dy >= 0 ? 1 : -1;
+  } else {
+    // Hướng chính tự do: phân tích thành phần chính (PCA) của các điểm nét vẽ
+    const n = points.length;
+    const cx = points.reduce((sum, p) => sum + p[0], 0) / n;
+    const cy = points.reduce((sum, p) => sum + p[1], 0) / n;
+    let sxx = 0;
+    let syy = 0;
+    let sxy = 0;
+    for (const [x, y] of points) {
+      sxx += (x - cx) ** 2;
+      syy += (y - cy) ** 2;
+      sxy += (x - cx) * (y - cy);
+    }
+    let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    ux = Math.cos(ang);
+    uy = Math.sin(ang);
+    // Chiều: từ điểm đầu tới điểm cuối nét vẽ
+    if (dx * ux + dy * uy < 0) {
+      ux = -ux;
+      uy = -uy;
+    }
+    ang = Math.atan2(uy, ux);
+    const step = Math.PI / 4;
+    const snapped = Math.round(ang / step) * step;
+    if (Math.abs(snapped - ang) < (8 * Math.PI) / 180) {
+      ux = Math.cos(snapped);
+      uy = Math.sin(snapped);
+    }
   }
-  let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-  let ux = Math.cos(ang);
-  let uy = Math.sin(ang);
-  // Chiều: từ điểm đầu tới điểm cuối nét vẽ
-  if ((last[0] - start[0]) * ux + (last[1] - start[1]) * uy < 0) {
-    ux = -ux;
-    uy = -uy;
-  }
-  ang = Math.atan2(uy, ux);
-  const step = Math.PI / 4;
-  const snapped = Math.round(ang / step) * step;
-  if (Math.abs(snapped - ang) < (8 * Math.PI) / 180) {
-    ux = Math.cos(snapped);
-    uy = Math.sin(snapped);
-  }
-  const len = Math.round(((last[0] - start[0]) * ux + (last[1] - start[1]) * uy) * 100) / 100;
+
+  const len = Math.round((dx * ux + dy * uy) * 100) / 100;
   if (len < 0.1) return null;
   return { start: [start[0], start[1]], end: [start[0] + ux * len, start[1] + uy * len], length: len };
 }

@@ -1319,19 +1319,32 @@ function drawPreview(ctx, scale) {
 
   if (mode === 'wall' && state.freehandMode) {
     const stroke = state.freeStroke;
-    if (stroke && stroke.pts.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = COLORS.strokeActive;
-      ctx.globalAlpha = 0.45;
-      ctx.lineWidth = 2 / scale;
-      ctx.beginPath();
-      stroke.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-      ctx.stroke();
-      ctx.restore();
-      const seg = recognizeFreehandWall(stroke.endSnap ? [...stroke.pts, stroke.endSnap] : stroke.pts, stroke.start);
-      if (seg) {
-        const joined = connectFreehandWall(items, seg.start, seg.end);
-        drawWallPreview(ctx, joined.start, joined.end, scale);
+    if (stroke) {
+      if (stroke.pts.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = COLORS.strokeActive;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 2 / scale;
+        ctx.beginPath();
+        stroke.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.stroke();
+        ctx.restore();
+        const seg = recognizeFreehandWall(
+          stroke.endSnap ? [...stroke.pts, stroke.endSnap] : stroke.pts,
+          stroke.start,
+          { lockX: state.freehandLockX, lockY: state.freehandLockY }
+        );
+        if (seg) {
+          const joined = connectFreehandWall(items, seg.start, seg.end);
+          drawWallPreview(ctx, joined.start, joined.end, scale);
+        }
+      } else if (stroke.start) {
+        ctx.save();
+        ctx.fillStyle = COLORS.strokeActive;
+        ctx.beginPath();
+        ctx.arc(stroke.start[0], stroke.start[1], 4 / scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     } else if (hover) {
       drawWallAlignBadge(ctx, hover[0], hover[1], 'freehand', scale);
@@ -1862,6 +1875,149 @@ function drawWallElevation(ctx, wallView, items, scale, selectedIndex) {
   }
 }
 
+/**
+ * Vẽ cửa sổ kính lúp hình tròn phóng to 2× gần vị trí đặt tay thực tế khi vẽ tay,
+ * giúp quan sát rõ điểm đặt (điểm I / góc tường) không bị ngón tay che khuất.
+ */
+function drawFreehandLoupe(ctx, viewport, items, selected) {
+  if (state.viewMode !== 'plan' || state.mode !== 'wall' || !state.freehandMode) return;
+  const stroke = state.freeStroke;
+  if (!stroke?.pointer) return;
+
+  const [px, py] = stroke.pointer;
+  const { width, height, origin, scale } = viewport;
+  const radius = Math.min(64, Math.max(46, Math.round(Math.min(width, height) * 0.15)));
+  const margin = 12;
+  const fingerGap = 48;
+
+  // Đặt cửa sổ ngay phía trên ngón tay; nếu sát mép trên thì tự lật xuống dưới hoặc lệch ngang
+  let cx = Math.max(radius + margin, Math.min(width - radius - margin, px));
+  let cy = py - radius - fingerGap;
+  if (cy - radius < margin) {
+    cy = py + radius + fingerGap;
+  }
+  cy = Math.max(radius + margin, Math.min(height - radius - margin, cy));
+
+  // Nếu vẫn quá gần ngón tay (góc màn hình hẹp), dịch sang trái hoặc phải ngón tay
+  if (Math.hypot(cx - px, cy - py) < radius + 24) {
+    const leftX = px - radius - fingerGap;
+    const rightX = px + radius + fingerGap;
+    if (leftX - radius >= margin) cx = leftX;
+    else if (rightX + radius <= width - margin) cx = rightX;
+  }
+
+  const zoom = 2;
+  const loupeScale = scale * zoom;
+  const focusWorld = [(px - origin[0]) / scale, (py - origin[1]) / scale];
+  const loupeOrigin = [cx - focusWorld[0] * loupeScale, cy - focusWorld[1] * loupeScale];
+
+  // Đổ bóng mềm phía sau cửa sổ tròn
+  ctx.save();
+  ctx.shadowColor = 'rgba(15, 36, 33, 0.28)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = COLORS.background;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Cắt khung hình tròn và vẽ lại cảnh mặt bằng ở tỷ lệ 2×
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.fillStyle = COLORS.background;
+  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+  drawGrid(ctx, { scale: loupeScale, origin: loupeOrigin, width, height });
+
+  ctx.save();
+  ctx.translate(loupeOrigin[0], loupeOrigin[1]);
+  ctx.scale(loupeScale, loupeScale);
+  renderPlanItems(ctx, items, loupeScale, selected);
+  drawPreview(ctx, loupeScale);
+
+  // Đánh dấu điểm bắt dính (nếu đang bắt vào góc/đỉnh tường)
+  const snapPt = stroke.endSnap || (stroke.pts.length <= 1 && stroke.startSnapped ? stroke.start : null);
+  if (snapPt) {
+    ctx.save();
+    ctx.strokeStyle = '#d93829';
+    ctx.lineWidth = 2 / loupeScale;
+    ctx.beginPath();
+    ctx.arc(snapPt[0], snapPt[1], 7 / loupeScale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Tâm ngắm chữ thập (+) sắc nét tại đúng điểm đặt tay (điểm I)
+  const armOuter = 13;
+  const armInner = 3.5;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx - armOuter, cy);
+  ctx.lineTo(cx - armInner, cy);
+  ctx.moveTo(cx + armInner, cy);
+  ctx.lineTo(cx + armOuter, cy);
+  ctx.moveTo(cx, cy - armOuter);
+  ctx.lineTo(cx, cy - armInner);
+  ctx.moveTo(cx, cy + armInner);
+  ctx.lineTo(cx, cy + armOuter);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#d93829';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - armOuter, cy);
+  ctx.lineTo(cx - armInner, cy);
+  ctx.moveTo(cx + armInner, cy);
+  ctx.lineTo(cx + armOuter, cy);
+  ctx.moveTo(cx, cy - armOuter);
+  ctx.lineTo(cx, cy - armInner);
+  ctx.moveTo(cx, cy + armInner);
+  ctx.lineTo(cx, cy + armOuter);
+  ctx.stroke();
+
+  ctx.fillStyle = '#d93829';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Nhãn nhỏ "2×" ở đáy cửa sổ tròn
+  ctx.fillStyle = 'rgba(22, 46, 43, 0.82)';
+  ctx.beginPath();
+  ctx.roundRect?.(cx - 15, cy + radius - 22, 30, 16, 8);
+  if (!ctx.roundRect) ctx.rect(cx - 15, cy + radius - 22, 30, 16);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('2×', cx, cy + radius - 14);
+  ctx.restore();
+
+  ctx.restore();
+
+  // Viền kép sắc nét cho cửa sổ kính lúp
+  ctx.save();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#162e2b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 1, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Vẽ lại toàn bộ khung bản vẽ chính (Mặt bằng hoặc Mặt đứng tường). */
 export function draw() {
   const canvas = $('plan');
@@ -1906,6 +2062,7 @@ export function draw() {
   drawPreview(ctx, viewport.scale);
   ctx.restore();
 
+  drawFreehandLoupe(ctx, viewport, items, selected);
   drawElevationMinimap(activeWallView, items);
 }
 

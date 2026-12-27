@@ -718,8 +718,15 @@ function onPointerDown(event) {
   }
 
   if (state.mode === 'wall' && state.freehandMode && state.viewMode === 'plan' && event.button === 0) {
+    const rect = canvas.getBoundingClientRect();
     const startPt = screenToWorld(event.clientX, event.clientY, true);
-    state.freeStroke = { id: event.pointerId, start: startPt, pts: [screenToWorld(event.clientX, event.clientY, false)] };
+    state.freeStroke = {
+      id: event.pointerId,
+      start: startPt,
+      startSnapped: Boolean(state.snappedVertex),
+      pts: [screenToWorld(event.clientX, event.clientY, false)],
+      pointer: [event.clientX - rect.left, event.clientY - rect.top],
+    };
     canvas.setPointerCapture?.(event.pointerId);
     event.preventDefault();
     draw();
@@ -760,6 +767,8 @@ function onPointerMove(event) {
     return;
   }
   if (state.freeStroke?.id === event.pointerId) {
+    const rect = $('plan').getBoundingClientRect();
+    state.freeStroke.pointer = [event.clientX - rect.left, event.clientY - rect.top];
     state.freeStroke.pts.push(screenToWorld(event.clientX, event.clientY, false));
     // Điểm cuối bắt vào đỉnh tường gần đó (nếu có) để tường mới nối liền
     const snapped = screenToWorld(event.clientX, event.clientY, true);
@@ -1138,7 +1147,8 @@ function finishMoveOrPan(event) {
     if (event.type === 'lostpointercapture') return;
     state.freeStroke = null;
     const pts = fs0.endSnap ? [...fs0.pts, fs0.endSnap] : fs0.pts;
-    const seg = recognizeFreehandWall(pts, fs0.start);
+    const axisLock = { lockX: state.freehandLockX, lockY: state.freehandLockY };
+    const seg = recognizeFreehandWall(pts, fs0.start, axisLock);
     if (!seg) {
       setNotice('Nét vẽ quá ngắn — kéo dài hơn để vẽ tường.');
       draw();
@@ -1146,7 +1156,19 @@ function finishMoveOrPan(event) {
     }
     // Điểm cuối bắt vào đỉnh tường có sẵn nếu nằm gần trên hướng đã nhận diện
     let end = seg.end;
-    if (fs0.endSnap && Math.hypot(fs0.endSnap[0] - end[0], fs0.endSnap[1] - end[1]) < 0.15) end = fs0.endSnap;
+    if (fs0.endSnap && Math.hypot(fs0.endSnap[0] - end[0], fs0.endSnap[1] - end[1]) < 0.15) {
+      if (axisLock.lockX || axisLock.lockY) {
+        const segLen = Math.hypot(seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]);
+        if (segLen > 1e-6) {
+          const ux = (seg.end[0] - seg.start[0]) / segLen;
+          const uy = (seg.end[1] - seg.start[1]) / segLen;
+          const proj = (fs0.endSnap[0] - seg.start[0]) * ux + (fs0.endSnap[1] - seg.start[1]) * uy;
+          if (proj >= 0.1) end = [seg.start[0] + ux * proj, seg.start[1] + uy * proj];
+        }
+      } else {
+        end = fs0.endSnap;
+      }
+    }
     // Dừng ở đâu cũng tự nối liền với tường có sẵn gần đó (kéo / cắt tới giao điểm, kéo dài tường cũ nếu thiếu)
     const joined = connectFreehandWall(state.items, seg.start, end);
     const length = Math.hypot(joined.end[0] - joined.start[0], joined.end[1] - joined.start[1]);

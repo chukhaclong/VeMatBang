@@ -66,9 +66,40 @@ export function toggleFreehandWall() {
   state.hasTypedSize = false;
   syncSizeInputForMode(state.mode);
   setNotice(state.freehandMode
-    ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường.'
+    ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường (đang khoá vuông góc / song song cạnh màn hình).'
     : 'Đã tắt vẽ tay. Chạm để đặt điểm đầu hoặc bấm Tab để đổi Ng / Tr.');
   draw();
+}
+
+/** Bật / tắt khoá trục ngang (x) hoặc dọc (y) khi vẽ tay. */
+export function toggleFreehandAxisLock(axis) {
+  if (axis === 'x') state.freehandLockX = !state.freehandLockX;
+  else if (axis === 'y') state.freehandLockY = !state.freehandLockY;
+  syncFreehandAxisButtons();
+  if (state.freehandLockX && state.freehandLockY) {
+    setNotice('Vẽ tay: khoá vuông góc / song song với cạnh màn hình.');
+  } else if (state.freehandLockX) {
+    setNotice('Vẽ tay: chỉ khoá trục song song cạnh ngang màn hình.');
+  } else if (state.freehandLockY) {
+    setNotice('Vẽ tay: chỉ khoá trục vuông góc cạnh ngang màn hình.');
+  } else {
+    setNotice('Vẽ tay: góc tự do (không khoá trục).');
+  }
+  draw();
+}
+
+/** Đồng bộ trạng thái hiển thị của 2 nút khoá trục vẽ tay. */
+export function syncFreehandAxisButtons() {
+  const lockXBtn = $('freehand-lock-x');
+  const lockYBtn = $('freehand-lock-y');
+  if (lockXBtn) {
+    lockXBtn.classList.toggle('active', Boolean(state.freehandLockX));
+    lockXBtn.setAttribute('aria-pressed', String(Boolean(state.freehandLockX)));
+  }
+  if (lockYBtn) {
+    lockYBtn.classList.toggle('active', Boolean(state.freehandLockY));
+    lockYBtn.setAttribute('aria-pressed', String(Boolean(state.freehandLockY)));
+  }
 }
 
 /** Chuyển đổi cách vẽ tường hoặc đảo vế dim của tường đang chọn. */
@@ -118,6 +149,11 @@ export function syncSizeInputForMode(mode) {
     freehandButton.hidden = !(mode === 'wall' && state.viewMode === 'plan');
     freehandButton.classList.toggle('active', freehand);
     freehandButton.setAttribute('aria-pressed', String(freehand));
+  }
+  const freehandAxisControls = $('freehand-axis-controls');
+  if (freehandAxisControls) {
+    freehandAxisControls.hidden = !freehand;
+    if (freehand) syncFreehandAxisButtons();
   }
 
   const directionsPanel = $('draw-directions-panel');

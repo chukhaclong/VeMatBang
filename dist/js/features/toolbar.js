@@ -40,7 +40,7 @@ import {
   refreshConstructionDockSelection,
 } from './constructionLibrary.js';
 import { onModelCatalogChange } from './settings.js';
-import { syncSizeInputForMode, toggleFreehandWall } from './wallBuilder.js';
+import { syncSizeInputForMode, toggleFreehandAxisLock, toggleFreehandWall } from './wallBuilder.js';
 
 const TOOL_ICONS = {
   pan: '<svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2L4 14a1.5 1.5 0 0 1 2-2z"/></svg>',
@@ -1043,6 +1043,10 @@ export function initToolbar() {
     if (state.mode === 'wall') syncSizeInputForMode(state.mode);
   });
   $('toggle-freehand').onclick = toggleFreehandWall;
+  const lockXBtn = $('freehand-lock-x');
+  const lockYBtn = $('freehand-lock-y');
+  if (lockXBtn) lockXBtn.onclick = () => toggleFreehandAxisLock('x');
+  if (lockYBtn) lockYBtn.onclick = () => toggleFreehandAxisLock('y');
   if (touchTab) {
     touchTab.onclick = () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));

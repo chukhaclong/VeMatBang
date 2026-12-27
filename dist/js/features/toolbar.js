@@ -254,12 +254,12 @@ export function syncWallViewBar() {
     }
   }
 
-  // Chỉ 3D tự do ẩn toàn bộ nút thao tác / model; Top View dùng thanh công cụ vẽ giống 2D (không có tường lồi/lõm)
+  // 3D tự do ẩn cột edit-tools (vì đã có view3d-controls), nhưng vẫn giữ thanh vẽ model-tools
   const is3dView = state.viewMode === '3d';
-  for (const id of ['edit-tools', 'model-tools']) {
-    const el = $(id);
-    if (el) el.classList.toggle('tool-hidden-3d', is3dView);
-  }
+  const editToolsEl = $('edit-tools');
+  if (editToolsEl) editToolsEl.classList.toggle('tool-hidden-3d', is3dView);
+  const modelToolsEl = $('model-tools');
+  if (modelToolsEl) modelToolsEl.classList.remove('tool-hidden-3d');
   syncView3dControls();
 
   const wallDrawBtn = $('mode-wall');
@@ -552,6 +552,9 @@ export function setView3dTool(tool) {
   const next = isBlock && state.view3d.tool === tool ? 'orbit' : isBlock || tool === 'pan' ? tool : 'orbit';
   state.view3d.tool = next;
   if (next === 'bump' || next === 'recess') state.selected = -1;
+  if (state.viewMode === '3d' && state.mode !== 'select') {
+    setMode('select');
+  }
   resetBlockDraft();
   syncView3dControls();
   setNotice(
@@ -705,7 +708,16 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   if (dockType === 'furniture') lastFurnitureMode = nextMode;
   if (dockType === 'construction') lastConstructionMode = nextMode;
 
-  $('plan').style.cursor = state.viewMode === '3d' ? 'grab' : getCursorForMode(nextMode);
+  if (state.viewMode === '3d' && !['select', 'move', 'pan', 'rotate'].includes(nextMode)) {
+    if (state.view3d?.tool === 'bump' || state.view3d?.tool === 'recess') {
+      state.view3d.tool = 'orbit';
+      resetBlockDraft();
+      syncView3dControls();
+    }
+    $('plan').style.cursor = 'crosshair';
+  } else {
+    $('plan').style.cursor = state.viewMode === '3d' ? 'grab' : getCursorForMode(nextMode);
+  }
 
   for (const key of ['select', 'move', 'pan', 'wall', 'stairs']) {
     const btn = $(`mode-${key}`);

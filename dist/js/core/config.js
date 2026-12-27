@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS = {
   wallThickness: 0.15,
   wallHeight: 2.7,
   topViewScale: 100,
+  topViewVanishDist: 18,
   modelEdgePt: 1,
   showShadows: false,
   dimOffset: 0.06,

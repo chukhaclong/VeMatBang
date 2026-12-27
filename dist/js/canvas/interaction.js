@@ -44,6 +44,7 @@ import {
   getSymbolRotatePivots,
   isWallFaceVisibleFromStanding,
   moveWallWithConnected,
+  snapPoint,
   projectElevationScene,
   projectPointOnRay,
   snapDoorToWall,
@@ -548,7 +549,11 @@ function onPointerDown(event) {
       event.preventDefault();
       return;
     }
-    if (event.button === 0) {
+    const isDrawMode3d =
+      event.button === 0 &&
+      (state.mode === 'wall' ||
+        Boolean(SYMBOLS[state.mode] || isConstructionMode(state.mode) || isCustomModelKey(state.mode)));
+    if (event.button === 0 && !isDrawMode3d) {
       hideDimEditPopover();
       // Click vào tay nắm scale của model đang chọn trong 3D
       const hitScale3d = findScaleHandle3DAt(sx, sy);
@@ -615,6 +620,7 @@ function onPointerDown(event) {
       downY: event.clientY,
       orbit3d: orbit,
       clickedEmpty: event.button === 0 && picked < 0,
+      placeOnClick3d: isDrawMode3d,
     };
     canvas.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -1241,11 +1247,20 @@ function finishMoveOrPan(event) {
     return;
   }
   if (state.drag?.id === event.pointerId) {
-    // 3D: click (không kéo) vào chỗ trống thì bỏ chọn model
-    const { clickedEmpty, downX, downY } = state.drag;
+    // 3D: click (không kéo) để đặt model/tường khi đang chọn công cụ vẽ, hoặc bỏ chọn khi click chỗ trống
+    const { clickedEmpty, placeOnClick3d, downX, downY } = state.drag;
     state.drag = undefined;
-    if (state.viewMode === '3d' && clickedEmpty && Math.hypot(event.clientX - downX, event.clientY - downY) < 4) {
-      if (state.selected >= 0) {
+    if (state.viewMode === '3d' && Math.hypot(event.clientX - downX, event.clientY - downY) < 6) {
+      if (placeOnClick3d) {
+        const rect = $('plan').getBoundingClientRect();
+        const ground = screenToGround3D(event.clientX - rect.left, event.clientY - rect.top);
+        if (ground) {
+          const pt = snapPoint(ground, state.settings.gridSnap, state.settings.gridSpacing);
+          if (state.mode === 'wall') handleWallClick(pt);
+          else handleModelClick(pt);
+          draw();
+        }
+      } else if (clickedEmpty && state.selected >= 0) {
         state.selected = -1;
         hideDimEditPopover();
         sync();

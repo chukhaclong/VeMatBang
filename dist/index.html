@@ -82,23 +82,19 @@
           <button id="wall-move-keep-angle" type="button">Theo góc tường hiện tại</button>
         </div>
 
-        <!-- Thanh nút nhanh khi vẽ tường: Cục tẩy đoạn tường, Đảo tất cả Ng/Tr, Tự động bắt điểm, Khoá vuông góc/song song (vẽ tay) -->
+        <!-- Thanh nút nhanh khi vẽ tường (chỉ hiển thị icon): Cục tẩy đoạn tường, Đảo tất cả Ng/Tr, Tự động bắt điểm, Khoá vuông góc/song song (vẽ tay) -->
         <div id="wall-quick-controls" class="rotate-controls wall-quick-controls" hidden aria-label="Công cụ nhanh vẽ tường">
-          <button id="wall-eraser-btn" type="button" aria-pressed="false" title="Cục tẩy: chạm vào đoạn tường thừa để xoá giữa 2 góc gần nhất">
+          <button id="wall-eraser-btn" type="button" aria-pressed="false" aria-label="Tẩy đoạn tường thừa" title="Cục tẩy: chạm vào đoạn tường thừa để xoá giữa 2 góc gần nhất">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19M22 21H7M5 11l9 9"/></svg>
-            <span>Tẩy</span>
           </button>
-          <button id="wall-flip-align-all" type="button" title="Đảo nhận diện Ngoài / Trong (Ng/Tr) cho tất cả tường">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>
-            <span>Ng⇄Tr</span>
+          <button id="wall-flip-align-all" type="button" aria-label="Đảo tất cả Ng/Tr" title="Đảo nhận diện Ngoài / Trong (Ng/Tr) cho tất cả tường">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 8l-4 4 4 4M4 12h5M16 8l4 4-4 4M20 12h-5"/></svg>
           </button>
-          <button id="wall-auto-snap" class="active" type="button" aria-pressed="true" title="Tự động bắt dính vào tường có sẵn khi vẽ gần">
+          <button id="wall-auto-snap" class="active" type="button" aria-pressed="true" aria-label="Tự động bắt điểm" title="Tự động bắt dính vào tường có sẵn khi vẽ gần">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15V6a2 2 0 0 1 2-2h1a1 1 0 0 1 1 1v4H6M18 15V6a2 2 0 0 0-2-2h-1a1 1 0 0 0-1 1v4h4M6 15a6 6 0 0 0 12 0"/></svg>
-            <span>Bắt điểm</span>
           </button>
-          <button id="freehand-ortho-lock" class="active" type="button" aria-pressed="true" hidden title="Khoá trục vuông góc / song song với cạnh màn hình">
+          <button id="freehand-ortho-lock" class="active" type="button" aria-pressed="true" hidden aria-label="Khoá trục vuông góc / song song" title="Khoá trục vuông góc / song song với cạnh màn hình">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16M7 9l-3 3 3 3M17 9l3 3-3 3M9 7l3-3 3 3M9 17l3 3 3-3"/></svg>
-            <span>Vuông góc</span>
           </button>
         </div>
 
@@ -362,6 +358,12 @@
         <div class="setting-row">
           <label for="top-view-scale">Độ mở nhìn tường Top View <output id="top-view-scale-value" for="top-view-scale">100%</output></label>
           <input id="top-view-scale" type="range" min="50" max="250" step="10" value="100">
+        </div>
+
+        <div class="setting-row">
+          <label for="top-view-vanish-dist">Khoảng cách tụ Top View <output id="top-view-vanish-dist-value" for="top-view-vanish-dist">18 m</output></label>
+          <input id="top-view-vanish-dist" type="range" min="4" max="35" step="0.5" value="18">
+          <small class="setting-hint">Giảm khoảng cách tụ để nhìn tường đổ nhiều hơn, quan sát chi tiết trên tường rõ hơn.</small>
         </div>
       </div>
 

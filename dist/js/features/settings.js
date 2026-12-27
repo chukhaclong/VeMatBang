@@ -590,6 +590,13 @@ function applySettingsToDom() {
     const out = $('top-view-scale-value');
     if (out) out.textContent = `${val}%`;
   }
+  const topVanishEl = $('top-view-vanish-dist');
+  if (topVanishEl) {
+    const val = s.topViewVanishDist ?? 18;
+    topVanishEl.value = String(val);
+    const out = $('top-view-vanish-dist-value');
+    if (out) out.textContent = `${val} m`;
+  }
   const edgePtEl = $('model-edge-pt');
   if (edgePtEl) {
     const val = s.modelEdgePt ?? 1;
@@ -838,6 +845,17 @@ export function initSettings() {
     };
     topViewScaleEl.oninput = onTopScale;
     topViewScaleEl.onchange = onTopScale;
+  }
+  const topVanishEl = $('top-view-vanish-dist');
+  if (topVanishEl) {
+    const onTopVanish = (e) => {
+      const val = Number(e.target.value);
+      const out = $('top-view-vanish-dist-value');
+      if (out) out.textContent = `${val} m`;
+      updateSetting({ topViewVanishDist: val });
+    };
+    topVanishEl.oninput = onTopVanish;
+    topVanishEl.onchange = onTopVanish;
   }
   const edgePtEl = $('model-edge-pt');
   if (edgePtEl) {

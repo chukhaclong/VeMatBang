@@ -2927,7 +2927,9 @@ export function drawTop3DView(ctx, viewport, items) {
   const planSpan = Math.max(maxX - minX, maxY - minY, 4);
   const baseCamDist = isTopView ? planSpan * 3.2 + defaultWallH * 3 : planSpan * 2.0 + defaultWallH * 2;
   const topFactor = Math.max(0.5, Math.min(2.5, (state.settings?.topViewScale ?? 100) / 100));
-  const camDist = isTopView ? Math.max(defaultWallH * 1.25, baseCamDist / topFactor) : baseCamDist;
+  const vanishDist = Number(state.settings?.topViewVanishDist);
+  const rawTopDist = Number.isFinite(vanishDist) && vanishDist > 0 ? vanishDist : baseCamDist;
+  const camDist = isTopView ? Math.max(defaultWallH + 0.6, rawTopDist / topFactor) : baseCamDist;
   const rawView = state.view3d || { ...VIEW3D_DEFAULT };
   const view = isTopView ? { ...rawView, yaw: 0, pitch: 0 } : rawView;
   const cam = createCamera(camCenter, view.yaw, view.pitch, scale, screenCenter, camDist);

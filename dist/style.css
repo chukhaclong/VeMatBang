@@ -2620,6 +2620,21 @@ body.layout-landscape :is(.hdr-icon-only, .header-tools .tool-btn-icon) {
   z-index: 29;
 }
 
+#sheet .user-docked.dock-snapped {
+  box-shadow: 0 0 0 2px var(--teal), 0 8px 20px rgba(15, 36, 33, 0.2);
+}
+
+#sheet #elevation-minimap.user-docked {
+  translate: none !important;
+  width: var(--minimap-size, 164px) !important;
+  height: var(--minimap-size, 164px) !important;
+}
+
+#sheet #wall-quick-controls.user-docked {
+  flex-direction: row !important;
+  transform: none !important;
+}
+
 .settings-layout {
   display: grid;
   grid-template-columns: clamp(85px, 26%, 170px) minmax(0, 1fr);

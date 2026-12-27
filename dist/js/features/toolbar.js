@@ -40,7 +40,14 @@ import {
   refreshConstructionDockSelection,
 } from './constructionLibrary.js';
 import { onModelCatalogChange } from './settings.js';
-import { syncSizeInputForMode, toggleFreehandAxisLock, toggleFreehandWall } from './wallBuilder.js';
+import {
+  flipAllWallsAlign,
+  syncSizeInputForMode,
+  toggleFreehandOrthoLock,
+  toggleFreehandWall,
+  toggleWallAutoSnap,
+  toggleWallEraser,
+} from './wallBuilder.js';
 
 const TOOL_ICONS = {
   pan: '<svg viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2L4 14a1.5 1.5 0 0 1 2-2z"/></svg>',
@@ -675,6 +682,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   if (state.mode !== nextMode) {
     state.sizeFieldCleared = false;
     state.freehandMode = false;
+    state.wallEraserMode = false;
     state.freeStroke = null;
     state.dimEditMode = false;
     state.dimEditWall = -1;
@@ -754,10 +762,13 @@ function syncTouchTab() {
   const touch = isTouchUI();
   const selected = state.items[state.selected];
   const isPlanLike = state.viewMode === 'plan' || state.viewMode === 'top';
-  const canUseTab = state.dimEditMode ||
+  const hideForWallSubmode = state.mode === 'wall' && state.viewMode === 'plan' && (state.freehandMode || state.wallEraserMode);
+  const canUseTab = !hideForWallSubmode && (
+    state.dimEditMode ||
     (['wall', 'door', 'stairs', 'column'].includes(state.mode) && isPlanLike) ||
     (state.mode === 'select' && selected?.type === 'wall' && isPlanLike) ||
-    (['select', 'move'].includes(state.mode) && canRotateSelection());
+    (['select', 'move'].includes(state.mode) && canRotateSelection())
+  );
   $('touch-tab').hidden = !touch || !canUseTab;
   $('sheet').classList.toggle('touch-ui', touch);
   $('distance').tabIndex = touch ? 0 : -1;
@@ -1042,11 +1053,23 @@ export function initToolbar() {
   onTouchUI(() => {
     if (state.mode === 'wall') syncSizeInputForMode(state.mode);
   });
-  $('toggle-freehand').onclick = toggleFreehandWall;
-  const lockXBtn = $('freehand-lock-x');
-  const lockYBtn = $('freehand-lock-y');
-  if (lockXBtn) lockXBtn.onclick = () => toggleFreehandAxisLock('x');
-  if (lockYBtn) lockYBtn.onclick = () => toggleFreehandAxisLock('y');
+  $('toggle-freehand').onclick = () => {
+    toggleFreehandWall();
+    syncTouchTab();
+  };
+  const wallEraserBtn = $('wall-eraser-btn');
+  const wallFlipAllBtn = $('wall-flip-align-all');
+  const wallAutoSnapBtn = $('wall-auto-snap');
+  const orthoLockBtn = $('freehand-ortho-lock');
+  if (wallEraserBtn) {
+    wallEraserBtn.onclick = () => {
+      toggleWallEraser();
+      syncTouchTab();
+    };
+  }
+  if (wallFlipAllBtn) wallFlipAllBtn.onclick = flipAllWallsAlign;
+  if (wallAutoSnapBtn) wallAutoSnapBtn.onclick = toggleWallAutoSnap;
+  if (orthoLockBtn) orthoLockBtn.onclick = toggleFreehandOrthoLock;
   if (touchTab) {
     touchTab.onclick = () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));

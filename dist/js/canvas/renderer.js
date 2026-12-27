@@ -35,6 +35,7 @@ import {
   projectElevationScene,
   projectPointOnRay,
   recognizeFreehandWall,
+  eraseWallSegmentAt,
   connectFreehandWall,
   resolveWallBlock,
   getWallSideBumpDepth,
@@ -1014,6 +1015,7 @@ function resolveWallPreviewSegment(start, hover, lockedDir) {
 
   if (typed && dir) {
     const roughEnd = [start[0] + dir[0] * typed.length, start[1] + dir[1] * typed.length];
+    if (!state.wallAutoSnap) return { start, end: roughEnd };
     const { start: s0 } = snapWallSegmentToExistingFaces(
       state.items,
       start,
@@ -1027,6 +1029,7 @@ function resolveWallPreviewSegment(start, hover, lockedDir) {
 
   const rawEnd =
     lockedDir && hover ? projectPointOnRay(start, hover, lockedDir) : hover || start;
+  if (!state.wallAutoSnap) return { start, end: rawEnd };
   return snapWallSegmentToExistingFaces(state.items, start, rawEnd, state.settings.wallThickness);
 }
 
@@ -1317,6 +1320,34 @@ function drawPreview(ctx, scale) {
     return item;
   };
 
+  if (mode === 'wall' && state.wallEraserMode) {
+    const p = state.hoverRaw || hover;
+    if (p) {
+      const target = eraseWallSegmentAt(items, p, scale, state.settings.wallThickness);
+      if (target) {
+        const w = target.wall;
+        const poly = getWallCorners(
+          target.erasedStart[0],
+          target.erasedStart[1],
+          target.erasedEnd[0],
+          target.erasedEnd[1],
+          w.align,
+          w.thickness ?? state.settings.wallThickness
+        );
+        ctx.save();
+        ctx.fillStyle = 'rgba(217, 56, 41, 0.32)';
+        fillPolygon(ctx, poly.corners);
+        ctx.strokeStyle = '#d93829';
+        ctx.lineWidth = 2.2 / scale;
+        ctx.setLineDash([6 / scale, 4 / scale]);
+        tracePolygon(ctx, poly.corners);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    return;
+  }
+
   if (mode === 'wall' && state.freehandMode) {
     const stroke = state.freeStroke;
     if (stroke) {
@@ -1329,13 +1360,17 @@ function drawPreview(ctx, scale) {
         stroke.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
         ctx.stroke();
         ctx.restore();
+        const useSnap = Boolean(state.wallAutoSnap);
+        const ortho = Boolean(state.freehandOrthoLock);
         const seg = recognizeFreehandWall(
-          stroke.endSnap ? [...stroke.pts, stroke.endSnap] : stroke.pts,
+          useSnap && stroke.endSnap ? [...stroke.pts, stroke.endSnap] : stroke.pts,
           stroke.start,
-          { lockX: state.freehandLockX, lockY: state.freehandLockY }
+          { lockX: ortho, lockY: ortho }
         );
         if (seg) {
-          const joined = connectFreehandWall(items, seg.start, seg.end);
+          const joined = useSnap
+            ? connectFreehandWall(items, seg.start, seg.end)
+            : { start: seg.start, end: seg.end };
           drawWallPreview(ctx, joined.start, joined.end, scale);
         }
       } else if (stroke.start) {

@@ -29,12 +29,14 @@ import { getConstructionItemMeta, isConstructionMode } from './constructionLibra
 
 /** Thêm một đoạn tường từ tọa độ `from` tới `to` theo chế độ Ngoài/Trong hiện tại. */
 export function addWall(from, to, align = state.wallAlign) {
-  const { start: snappedFrom, end: snappedTo } = snapWallSegmentToExistingFaces(
-    state.items,
-    from,
-    to,
-    state.settings.wallThickness
-  );
+  const { start: snappedFrom, end: snappedTo } = state.wallAutoSnap
+    ? snapWallSegmentToExistingFaces(
+        state.items,
+        from,
+        to,
+        state.settings.wallThickness
+      )
+    : { start: from, end: to };
   const length = Math.hypot(snappedTo[0] - snappedFrom[0], snappedTo[1] - snappedFrom[1]);
   if (length < 0.001) {
     throw Error('Hai đầu tường phải khác nhau.');
@@ -60,45 +62,94 @@ export function addWall(from, to, align = state.wallAlign) {
 export function toggleFreehandWall() {
   if (state.mode !== 'wall' || state.viewMode !== 'plan') return;
   state.freehandMode = !state.freehandMode;
+  if (state.freehandMode) state.wallEraserMode = false;
   state.freeStroke = null;
   state.start = undefined;
   state.lockedDir = null;
   state.hasTypedSize = false;
   syncSizeInputForMode(state.mode);
   setNotice(state.freehandMode
-    ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường (đang khoá vuông góc / song song cạnh màn hình).'
+    ? 'Vẽ tay: kéo một nét rồi thả để tạo đoạn tường.'
     : 'Đã tắt vẽ tay. Chạm để đặt điểm đầu hoặc bấm Tab để đổi Ng / Tr.');
   draw();
 }
 
-/** Bật / tắt khoá trục ngang (x) hoặc dọc (y) khi vẽ tay. */
-export function toggleFreehandAxisLock(axis) {
-  if (axis === 'x') state.freehandLockX = !state.freehandLockX;
-  else if (axis === 'y') state.freehandLockY = !state.freehandLockY;
-  syncFreehandAxisButtons();
-  if (state.freehandLockX && state.freehandLockY) {
-    setNotice('Vẽ tay: khoá vuông góc / song song với cạnh màn hình.');
-  } else if (state.freehandLockX) {
-    setNotice('Vẽ tay: chỉ khoá trục song song cạnh ngang màn hình.');
-  } else if (state.freehandLockY) {
-    setNotice('Vẽ tay: chỉ khoá trục vuông góc cạnh ngang màn hình.');
-  } else {
-    setNotice('Vẽ tay: góc tự do (không khoá trục).');
-  }
+/** Bật / tắt cục tẩy xoá đoạn tường thừa giữa 2 góc gần nhất. */
+export function toggleWallEraser() {
+  if (state.mode !== 'wall' || state.viewMode !== 'plan') return;
+  state.wallEraserMode = !state.wallEraserMode;
+  state.freeStroke = null;
+  state.start = undefined;
+  state.lockedDir = null;
+  state.hasTypedSize = false;
+  syncSizeInputForMode(state.mode);
+  setNotice(state.wallEraserMode
+    ? 'Cục tẩy tường: chạm vào đoạn tường thừa để xoá phần giữa 2 góc gần nhất.'
+    : 'Đã tắt cục tẩy tường.');
   draw();
 }
 
-/** Đồng bộ trạng thái hiển thị của 2 nút khoá trục vẽ tay. */
-export function syncFreehandAxisButtons() {
-  const lockXBtn = $('freehand-lock-x');
-  const lockYBtn = $('freehand-lock-y');
-  if (lockXBtn) {
-    lockXBtn.classList.toggle('active', Boolean(state.freehandLockX));
-    lockXBtn.setAttribute('aria-pressed', String(Boolean(state.freehandLockX)));
+/** Đảo nhận diện Ngoài / Trong (Ng/Tr) cho toàn bộ tường hiện có và chế độ vẽ tiếp theo. */
+export function flipAllWallsAlign() {
+  state.wallAlign = state.wallAlign === 'outer' ? 'inner' : 'outer';
+  const hasWalls = state.items.some((it) => it?.type === 'wall');
+  if (hasWalls) {
+    const updated = state.items.map((item) =>
+      item?.type === 'wall'
+        ? { ...item, align: item.align === 'inner' ? 'outer' : 'inner' }
+        : item
+    );
+    commitChange(updated, { keepSelected: true });
   }
-  if (lockYBtn) {
-    lockYBtn.classList.toggle('active', Boolean(state.freehandLockY));
-    lockYBtn.setAttribute('aria-pressed', String(Boolean(state.freehandLockY)));
+  syncSizeInputForMode(state.mode);
+  const tag = state.wallAlign === 'inner' ? 'Trong (Tr)' : 'Ngoài (Ng)';
+  setNotice(hasWalls
+    ? `Đã đảo nhận diện Ng/Tr cho tất cả tường (tường mới: ${tag}).`
+    : `Đã chuyển chế độ tường sang ${tag}.`);
+  draw();
+}
+
+/** Bật / tắt tự động bắt dính vào tường có sẵn. */
+export function toggleWallAutoSnap() {
+  state.wallAutoSnap = !state.wallAutoSnap;
+  syncWallQuickControls();
+  setNotice(state.wallAutoSnap
+    ? 'Tự động bắt điểm: BẬT — vẽ gần tường có sẵn sẽ tự bắt dính.'
+    : 'Tự động bắt điểm: TẮT — giữ đúng vị trí và khoảng cách theo nét vẽ.');
+  draw();
+}
+
+/** Bật / tắt nút gộp khoá trục vuông góc / song song cạnh màn hình khi vẽ tay. */
+export function toggleFreehandOrthoLock() {
+  state.freehandOrthoLock = !state.freehandOrthoLock;
+  syncWallQuickControls();
+  setNotice(state.freehandOrthoLock
+    ? 'Vẽ tay: đã bật khoá trục vuông góc / song song cạnh màn hình.'
+    : 'Vẽ tay: đã tắt khoá trục (vẽ góc tự do).');
+  draw();
+}
+
+/** Đồng bộ trạng thái các nút nhanh của chế độ vẽ tường. */
+export function syncWallQuickControls() {
+  const eraserBtn = $('wall-eraser-btn');
+  if (eraserBtn) {
+    const active = Boolean(state.wallEraserMode);
+    eraserBtn.classList.toggle('active', active);
+    eraserBtn.setAttribute('aria-pressed', String(active));
+  }
+  const snapBtn = $('wall-auto-snap');
+  if (snapBtn) {
+    const active = Boolean(state.wallAutoSnap);
+    snapBtn.classList.toggle('active', active);
+    snapBtn.setAttribute('aria-pressed', String(active));
+  }
+  const orthoBtn = $('freehand-ortho-lock');
+  if (orthoBtn) {
+    const showOrtho = state.mode === 'wall' && state.viewMode === 'plan' && state.freehandMode;
+    orthoBtn.hidden = !showOrtho;
+    const active = Boolean(state.freehandOrthoLock);
+    orthoBtn.classList.toggle('active', active);
+    orthoBtn.setAttribute('aria-pressed', String(active));
   }
 }
 
@@ -142,18 +193,20 @@ export function syncSizeInputForMode(mode) {
   const isCustom = isCustomModelKey(mode);
   const isDrawingMode = mode === 'wall' || Boolean(SYMBOLS[mode]) || Boolean(conMeta) || isCustom;
   const isMoveActive = mode === 'move' && state.selected >= 0;
-  const freehand = mode === 'wall' && state.viewMode === 'plan' && state.freehandMode;
-  const visible = !freehand && (isDrawingMode || isMoveActive);
+  const isWallPlan = mode === 'wall' && state.viewMode === 'plan';
+  const freehand = isWallPlan && state.freehandMode;
+  const wallEraser = isWallPlan && state.wallEraserMode;
+  const visible = !freehand && !wallEraser && (isDrawingMode || isMoveActive);
   const freehandButton = $('toggle-freehand');
   if (freehandButton) {
-    freehandButton.hidden = !(mode === 'wall' && state.viewMode === 'plan');
+    freehandButton.hidden = !isWallPlan;
     freehandButton.classList.toggle('active', freehand);
     freehandButton.setAttribute('aria-pressed', String(freehand));
   }
-  const freehandAxisControls = $('freehand-axis-controls');
-  if (freehandAxisControls) {
-    freehandAxisControls.hidden = !freehand;
-    if (freehand) syncFreehandAxisButtons();
+  const wallQuickControls = $('wall-quick-controls');
+  if (wallQuickControls) {
+    wallQuickControls.hidden = !isWallPlan;
+    if (isWallPlan) syncWallQuickControls();
   }
 
   const directionsPanel = $('draw-directions-panel');
@@ -400,13 +453,15 @@ export function confirmDrawing() {
       state.start[0] + activeDir[0] * size.length,
       state.start[1] + activeDir[1] * size.length,
     ];
-    const { start: snappedStart } = snapWallSegmentToExistingFaces(
-      state.items,
-      state.start,
-      roughTo,
-      state.settings.wallThickness,
-      { snapEnd: false }
-    );
+    const { start: snappedStart } = state.wallAutoSnap
+      ? snapWallSegmentToExistingFaces(
+          state.items,
+          state.start,
+          roughTo,
+          state.settings.wallThickness,
+          { snapEnd: false }
+        )
+      : { start: state.start };
     const to = [
       snappedStart[0] + activeDir[0] * size.length,
       snappedStart[1] + activeDir[1] * size.length,

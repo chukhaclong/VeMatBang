@@ -404,6 +404,53 @@ nav {
   display: none;
 }
 
+.wall-quick-controls {
+  gap: 5px;
+  padding: 4px 6px;
+  flex-wrap: nowrap;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.wall-quick-controls::-webkit-scrollbar {
+  display: none;
+}
+
+.wall-quick-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+
+.wall-quick-controls button[hidden] {
+  display: none;
+}
+
+.wall-quick-controls button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.wall-quick-controls button#wall-eraser-btn.active {
+  background: #fdecec;
+  border-color: #d93829;
+  color: #b42318;
+}
+
 .sheet {
   position: relative;
   flex: 1;

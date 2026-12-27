@@ -25,8 +25,9 @@ export const state = {
   // Chế độ "Cột" khi vẽ tường (Tab xoay vòng Ng → Tr → Cột): click lên tường để đánh dấu cột
   // Chế độ vẽ tay: kéo nét tự do, thả ra thành đoạn tường thẳng
   freehandMode: false,
-  freehandLockX: true, // Khoá trục song song cạnh ngang màn hình (mặc định bật)
-  freehandLockY: true, // Khoá trục vuông góc cạnh ngang màn hình (mặc định bật)
+  freehandOrthoLock: true, // Gộp khoá trục vuông góc / song song cạnh màn hình (mặc định bật)
+  wallEraserMode: false, // Cục tẩy xoá đoạn tường thừa giữa 2 góc gần nhất
+  wallAutoSnap: true, // Tự động bắt dính vào tường có sẵn (mặc định bật)
   wallMoveMode: 'keep_length',
   viewMode: 'plan', // 'plan' (Mặt bằng) | 'wall' (Mặt đứng tường) | '3d' (Xem 3D từ trên)
   view3d: { yaw: -30, pitch: 45, tool: 'orbit' }, // tool: 'orbit' (xoay quanh) | 'pan' (dời khung nhìn)

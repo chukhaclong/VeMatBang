@@ -24,7 +24,8 @@ export function screenToWorld(clientX, clientY, snap = false) {
 
   if (!snap) return point;
 
-  if (state.settings.objectSnap) {
+  const allowObjectSnap = state.settings.objectSnap && !(state.mode === 'wall' && !state.wallAutoSnap);
+  if (allowObjectSnap) {
     const vertex = findObjectSnapPoint(
       state.items,
       point,

@@ -598,6 +598,136 @@ export function recognizeFreehandWall(points, start = points?.[0], options = {})
 }
 
 /**
+ * Cục tẩy đoạn tường: tìm tường gần điểm `point` nhất, xác định tất cả các điểm giao / góc tường
+ * cắt ngang hoặc chạm vào tường đó, rồi chỉ xoá đoạn nằm giữa 2 góc gần nhất chứa `point`
+ * (giữ lại các đoạn còn lại ở 2 phía nếu có). Trả về null nếu không chạm tường nào.
+ */
+export function eraseWallSegmentAt(items, point, scale = 80, defaultThickness = WALL_THICKNESS) {
+  if (!Array.isArray(items) || !point) return null;
+  const [px, py] = point;
+  const tol = Math.max(0.18, 16 / Math.max(scale || 80, 1));
+
+  let best = null;
+  items.forEach((item, index) => {
+    if (item?.type !== 'wall') return;
+    const dx = item.a - item.x;
+    const dy = item.b - item.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const t = (px - item.x) * ux + (py - item.y) * uy;
+    const n = (px - item.x) * nx + (py - item.y) * ny;
+    const [minOff, maxOff] = getWallBodyRange(item, defaultThickness);
+    const dt = t < 0 ? -t : t > len ? t - len : 0;
+    const dn = n < minOff ? minOff - n : n > maxOff ? n - maxOff : 0;
+    const dist = Math.hypot(dt, dn);
+    if (dist <= tol && (!best || dist < best.dist)) {
+      best = { index, item, len, ux, uy, nx, ny, t };
+    }
+  });
+
+  if (!best) return null;
+
+  const { index: wallIdx, item: W, len, ux, uy, nx, ny } = best;
+  const tW = W.thickness ?? defaultThickness;
+  const cuts = [0, len];
+
+  items.forEach((O, j) => {
+    if (j === wallIdx || O?.type !== 'wall') return;
+    const odx = O.a - O.x;
+    const ody = O.b - O.y;
+    const olen = Math.hypot(odx, ody);
+    if (olen < 1e-6) return;
+    const oux = odx / olen;
+    const ouy = ody / olen;
+    const tO = O.thickness ?? defaultThickness;
+    const reach = Math.max(tW, tO) + 0.08;
+    const den = ux * ouy - uy * oux;
+
+    if (Math.abs(den) >= 0.05) {
+      const qx = O.x - W.x;
+      const qy = O.y - W.y;
+      const tHit = (qx * ouy - qy * oux) / den;
+      const kHit = (qx * uy - qy * ux) / den;
+      if (tHit > 0.02 && tHit < len - 0.02 && kHit >= -reach && kHit <= olen + reach) {
+        cuts.push(tHit);
+      }
+    } else {
+      // Tường song song / trùng đường trục: kiểm tra đầu mút nằm trong thân tường W
+      const perp = Math.abs((O.x - W.x) * nx + (O.y - W.y) * ny);
+      if (perp <= Math.max(tW, tO) + 0.05) {
+        const tA = (O.x - W.x) * ux + (O.y - W.y) * uy;
+        const tB = (O.a - W.x) * ux + (O.b - W.y) * uy;
+        if (tA > 0.02 && tA < len - 0.02) cuts.push(tA);
+        if (tB > 0.02 && tB < len - 0.02) cuts.push(tB);
+      }
+    }
+  });
+
+  cuts.sort((a, b) => a - b);
+  const uniq = [cuts[0]];
+  for (let i = 1; i < cuts.length; i++) {
+    if (cuts[i] - uniq[uniq.length - 1] > 0.02) {
+      uniq.push(cuts[i]);
+    } else if (i === cuts.length - 1) {
+      uniq[uniq.length - 1] = cuts[i];
+    }
+  }
+
+  const tClick = Math.max(0, Math.min(len, best.t));
+  let segIdx = uniq.length - 2;
+  for (let i = 0; i < uniq.length - 1; i++) {
+    if (tClick <= uniq[i + 1] + 1e-6) {
+      segIdx = i;
+      break;
+    }
+  }
+
+  const t0 = uniq[segIdx];
+  const t1 = uniq[segIdx + 1];
+  const erasedStart = [W.x + ux * t0, W.y + uy * t0];
+  const erasedEnd = [W.x + ux * t1, W.y + uy * t1];
+
+  const replacements = [];
+  if (t0 > 0.03) {
+    replacements.push({
+      ...W,
+      a: erasedStart[0],
+      b: erasedStart[1],
+    });
+  }
+  if (len - t1 > 0.03) {
+    replacements.push({
+      ...W,
+      x: erasedEnd[0],
+      y: erasedEnd[1],
+    });
+  }
+
+  const nextItems = [];
+  items.forEach((it, idx) => {
+    if (idx === wallIdx) {
+      for (const r of replacements) nextItems.push(r);
+    } else {
+      nextItems.push(it);
+    }
+  });
+
+  return {
+    items: nextItems,
+    wallIndex: wallIdx,
+    wall: W,
+    erasedStart,
+    erasedEnd,
+    erasedLength: t1 - t0,
+    partial: replacements.length > 0,
+  };
+}
+
+/**
  * Nối liền đoạn tường vẽ tay với tường có sẵn: mỗi đầu (trong phạm vi `reach`) được kéo / cắt tới giao điểm
  * với đường trục tường có sẵn gần nhất (không song song); nếu tường có sẵn chưa chạm tới giao điểm (ngắn hơn
  * một chút) thì kéo dài tường đó tới góc — thành khối tường liền. Trả về { start, end, items }.

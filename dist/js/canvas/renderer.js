@@ -277,6 +277,18 @@ function drawDimSegment(ctx, originX, originY, ux, uy, nx, ny, tStart, tEnd, dim
   drawDimEndpoint(ctx, p2x, p2y, ux, uy, dimEndpoint, scale, true);
   ctx.restore();
 
+  let dimText = formatLength(segLen, state.settings);
+  if (currentDimWall >= 0) {
+    const targetItem = state.items[currentDimWall];
+    const isLocked =
+      (currentDimTier === 'free' && targetItem?.dimLocked) ||
+      ((currentDimTier === 'total' || currentDimTier === 'single') && targetItem?.lengthLocked) ||
+      (currentDimTier === 'seg' &&
+        Array.isArray(targetItem?.lockedSegs) &&
+        targetItem.lockedSegs.some((lk) => Math.abs(lk.s0 - tStart) < 0.03 && Math.abs(lk.s1 - tEnd) < 0.03));
+    if (isLocked) dimText += ' 🔒';
+  }
+
   drawDimText(
     ctx,
     (p1x + p2x) / 2,
@@ -285,7 +297,7 @@ function drawDimSegment(ctx, originX, originY, ux, uy, nx, ny, tStart, tEnd, dim
     uy,
     nx,
     ny,
-    formatLength(segLen, state.settings),
+    dimText,
     scale
   );
   dimColorOverride = prevOverride;

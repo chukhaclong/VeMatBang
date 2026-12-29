@@ -92,6 +92,19 @@ function findElevationDimHitbox(clientX, clientY) {
   );
 }
 
+function syncDimLockToggleBtn(locked) {
+  const btn = $('dim-lock-toggle');
+  if (!btn) return;
+  btn.classList.toggle('active', Boolean(locked));
+  btn.setAttribute('aria-pressed', String(Boolean(locked)));
+  btn.title = locked
+    ? 'Đang KHOÁ sau khi sửa (bấm để bỏ khoá)'
+    : 'Không khoá sau khi sửa (bấm để khoá)';
+  btn.innerHTML = locked
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
+}
+
 function openDimEditPopover(hitbox, clientX, clientY) {
   const popover = $('dim-edit-popover');
   const input = $('dim-edit-input');
@@ -99,8 +112,14 @@ function openDimEditPopover(hitbox, clientX, clientY) {
   if (!popover || !input || !sheet) return;
 
   activeDimEdit = hitbox;
+  const lockBtn = $('dim-lock-toggle');
+  if (lockBtn) {
+    lockBtn.hidden = !hitbox.planWall;
+    // Mặc định bật khoá sau khi sửa để các lần sửa dim khác không làm lệch kích thước này
+    syncDimLockToggleBtn(true);
+  }
   const rect = sheet.getBoundingClientRect();
-  const left = Math.max(12, Math.min(rect.width - 170, clientX - rect.left - 50));
+  const left = Math.max(12, Math.min(rect.width - 204, clientX - rect.left - 50));
   const top = Math.max(12, Math.min(rect.height - 54, clientY - rect.top - 18));
   popover.style.left = `${Math.round(left)}px`;
   popover.style.top = `${Math.round(top)}px`;
@@ -1739,6 +1758,14 @@ export function initCanvasInteraction() {
     if (state.viewMode === '3d') event.preventDefault();
   });
 
+  const dimLockBtn = $('dim-lock-toggle');
+  if (dimLockBtn) {
+    dimLockBtn.addEventListener('click', () => {
+      const next = !dimLockBtn.classList.contains('active');
+      syncDimLockToggleBtn(next);
+    });
+  }
+
   const dimPopover = $('dim-edit-popover');
   if (dimPopover) {
     dimPopover.addEventListener('submit', (event) => {
@@ -1767,26 +1794,32 @@ export function initCanvasInteraction() {
           setNotice('Kích thước phải lớn hơn 0.');
           return;
         }
+        const lockAfterEdit = !$('dim-lock-toggle') || $('dim-lock-toggle').classList.contains('active');
         const res =
           hit.tier === 'free'
             ? setFreeDimValue(state.items, hit.dimIndex, meters, state.settings.wallThickness)
             : hit.tier === 'seg'
-              ? setWallSegmentByDim(state.items, hit.wallIndex, hit.side, hit.s0, hit.s1, meters, state.settings.wallThickness)
-              : setWallLengthByDim(state.items, hit.wallIndex, meters, hit.side, state.settings.wallThickness);
+              ? setWallSegmentByDim(state.items, hit.wallIndex, hit.side, hit.s0, hit.s1, meters, state.settings.wallThickness, { lockAfterEdit })
+              : setWallLengthByDim(state.items, hit.wallIndex, meters, hit.side, state.settings.wallThickness, { lockAfterEdit });
         if (res.error) {
           // Cảnh báo, giữ ô nhập để sửa lại
           setNotice(`⚠ ${res.error}`);
           window.alert?.(res.error);
           return;
         }
+        const nextItems =
+          hit.tier === 'free'
+            ? res.items.map((it, idx) => (idx === hit.dimIndex ? { ...it, dimLocked: lockAfterEdit } : it))
+            : res.items;
         hideDimEditPopover();
-        commitChange(res.items, { keepSelected: true });
+        commitChange(nextItems, { keepSelected: true });
+        const lockSuffix = lockAfterEdit ? ' (đã khoá 🔒)' : '';
         setNotice(
           hit.tier === 'free'
-            ? `Đã đặt ${res.label || 'kích thước'} ${formatLength(meters, state.settings)}.`
+            ? `Đã đặt ${res.label || 'kích thước'} ${formatLength(meters, state.settings)}${lockSuffix}.`
             : hit.tier === 'seg'
-              ? `Đã đặt đoạn dim ${formatLength(meters, state.settings)}.`
-              : `Đã đặt chiều dài tường ${formatLength(meters, state.settings)} — các tường liên quan tự cập nhật.`
+              ? `Đã đặt đoạn dim ${formatLength(meters, state.settings)}${lockSuffix}.`
+              : `Đã đặt chiều dài tường ${formatLength(meters, state.settings)}${lockSuffix} — các tường liên quan tự cập nhật.`
         );
         return;
       }

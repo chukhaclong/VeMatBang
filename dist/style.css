@@ -323,6 +323,36 @@ nav {
   padding: 4px 6px;
 }
 
+.dim-lock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f5f8f7;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.dim-lock-btn.active {
+  background: #e3f4ed;
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.dim-lock-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .furniture-cat {
   display: grid;
   align-content: start;

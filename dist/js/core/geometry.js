@@ -1941,6 +1941,161 @@ export function getPlanBounds(items, defaultThickness = WALL_THICKNESS) {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+/** Khoảng cách ngắn nhất từ điểm (px, py) tới đoạn thẳng (x1, y1)-(x2, y2). */
+function pointToSegDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-12) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/** Khoảng cách ngắn nhất giữa 2 đoạn thẳng (x1,y1)-(x2,y2) và (x3,y3)-(x4,y4). */
+function segmentToSegmentDist(x1, y1, x2, y2, x3, y3, x4, y4) {
+  // Kiểm tra giao nhau trước
+  const cross = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d1 = cross(x3, y3, x4, y4, x1, y1);
+  const d2 = cross(x3, y3, x4, y4, x2, y2);
+  const d3 = cross(x1, y1, x2, y2, x3, y3);
+  const d4 = cross(x1, y1, x2, y2, x4, y4);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return 0;
+  }
+  return Math.min(
+    pointToSegDist(x1, y1, x3, y3, x4, y4),
+    pointToSegDist(x2, y2, x3, y3, x4, y4),
+    pointToSegDist(x3, y3, x1, y1, x2, y2),
+    pointToSegDist(x4, y4, x1, y1, x2, y2)
+  );
+}
+
+/**
+ * Từ một đoạn tường đang chọn (`wallIndex`), tìm toàn bộ cụm tường nối liền với nó cùng tất cả
+ * các model / cửa / nội thất / khối tường / dim liên quan, sau đó nhân bản và dán xuống dưới
+ * một khoảng bằng (tổng chiều cao cụm + `gapMeters`, mặc định 1.0m = 1000mm).
+ */
+export function duplicateWallClusterDownward(
+  items,
+  wallIndex,
+  gapMeters = 1.0,
+  defaultThickness = WALL_THICKNESS
+) {
+  if (!Array.isArray(items) || wallIndex < 0 || items[wallIndex]?.type !== 'wall') return null;
+
+  // 1. BFS tìm toàn bộ cụm tường nối liền nhau (góc L, chữ T, giao cắt)
+  const wallIndices = new Set([wallIndex]);
+  const queue = [wallIndex];
+  while (queue.length) {
+    const curIdx = queue.shift();
+    const w1 = items[curIdx];
+    const t1 = w1.thickness ?? defaultThickness;
+    for (let i = 0; i < items.length; i++) {
+      if (wallIndices.has(i) || items[i]?.type !== 'wall') continue;
+      const w2 = items[i];
+      const t2 = w2.thickness ?? defaultThickness;
+      const tol = Math.max(t1, t2) + 0.12;
+      if (segmentToSegmentDist(w1.x, w1.y, w1.a, w1.b, w2.x, w2.y, w2.a, w2.b) <= tol) {
+        wallIndices.add(i);
+        queue.push(i);
+      }
+    }
+  }
+
+  // 2. Khung bao của cụm tường
+  const wallItems = [...wallIndices].map((i) => items[i]);
+  const [wMinX, wMinY, wMaxX, wMaxY] = getPlanBounds(wallItems, defaultThickness);
+
+  // 3. Gom toàn bộ đối tượng liên quan (cửa, nội thất, cầu thang, cột, khối tường, wall_item, dim)
+  const selectedIndices = new Set(wallIndices);
+  const padItem = 0.25;
+  const padDim = 0.5;
+
+  for (let i = 0; i < items.length; i++) {
+    if (selectedIndices.has(i)) continue;
+    const item = items[i];
+    if (!item) continue;
+
+    if (item.type === 'wall_item') {
+      if (wallIndices.has(item.wallIndex)) selectedIndices.add(i);
+      continue;
+    }
+
+    if (item.type === 'wall_block') {
+      const inBox =
+        item.x >= wMinX - 0.35 &&
+        item.x <= wMaxX + 0.35 &&
+        item.y >= wMinY - 0.35 &&
+        item.y <= wMaxY + 0.35;
+      if (inBox) selectedIndices.add(i);
+      continue;
+    }
+
+    if (item.type === 'dimension') {
+      const inBox =
+        item.x1 >= wMinX - padDim &&
+        item.x1 <= wMaxX + padDim &&
+        item.y1 >= wMinY - padDim &&
+        item.y1 <= wMaxY + padDim &&
+        item.x2 >= wMinX - padDim &&
+        item.x2 <= wMaxX + padDim &&
+        item.y2 >= wMinY - padDim &&
+        item.y2 <= wMaxY + padDim;
+      if (inBox) selectedIndices.add(i);
+      continue;
+    }
+
+    if (item.type === 'wall') continue;
+
+    // Cửa, cột, cầu thang, nội thất, xây dựng, model tuỳ chỉnh
+    const [iMinX, iMinY, iMaxX, iMaxY] = getPlanBounds([item], defaultThickness);
+    const overlapsCluster =
+      iMaxX >= wMinX - padItem &&
+      iMinX <= wMaxX + padItem &&
+      iMaxY >= wMinY - padItem &&
+      iMinY <= wMaxY + padItem;
+    if (overlapsCluster) selectedIndices.add(i);
+  }
+
+  // 4. Tính kích thước tổng chiều cao (trục Y) của cả cụm model
+  const sortedIndices = [...selectedIndices].sort((a, b) => a - b);
+  const clusterItems = sortedIndices.map((i) => items[i]);
+  const [, totalMinY, , totalMaxY] = getPlanBounds(clusterItems, defaultThickness);
+  const totalHeight = Math.max(0, totalMaxY - totalMinY);
+  const offsetY = totalHeight + gapMeters;
+
+  // 5. Nhân bản và dịch toàn bộ xuống dưới theo trục +Y
+  const indexMap = new Map();
+  sortedIndices.forEach((oldIdx, pos) => {
+    indexMap.set(oldIdx, items.length + pos);
+  });
+
+  const cloned = sortedIndices.map((oldIdx) => {
+    const copy = structuredClone(items[oldIdx]);
+    if (copy.type === 'wall') {
+      copy.y += offsetY;
+      copy.b += offsetY;
+    } else if (copy.type === 'dimension') {
+      copy.y1 += offsetY;
+      copy.y2 += offsetY;
+    } else if (copy.type === 'wall_item') {
+      if (indexMap.has(copy.wallIndex)) copy.wallIndex = indexMap.get(copy.wallIndex);
+    } else {
+      copy.y += offsetY;
+    }
+    return copy;
+  });
+
+  return {
+    items: [...items, ...cloned],
+    copiedCount: cloned.length,
+    wallCount: wallIndices.size,
+    totalHeight,
+    offsetY,
+    newSelectedIndex: indexMap.get(wallIndex),
+  };
+}
+
 /** Kiểm tra điểm (px, py) có chạm vào một đối tượng với sai số pad hay không. */
 function hitTestItem(item, px, py, pad) {
   const dx = px - item.x;

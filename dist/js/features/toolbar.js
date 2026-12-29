@@ -14,6 +14,7 @@ import {
   rotateItemAroundPivot,
   getOutwardWallSign,
   getFreeDimGeometry,
+  duplicateWallClusterDownward,
 } from '../core/geometry.js';
 import { canRedo, canUndo, commitChange, redo, undo } from '../core/history.js';
 import { saveSettings } from '../core/storage.js';
@@ -696,6 +697,7 @@ export function setMode(nextMode, { pickedFromDock = false } = {}) {
   }
   state.mode = nextMode;
   syncTouchTab();
+  syncWallCopyControls();
   state.hover = undefined;
 
   const cfg =
@@ -827,12 +829,43 @@ export function removeSelected() {
   commitChange(state.items.filter((_, i) => i !== state.selected));
 }
 
+function syncWallCopyControls() {
+  const ctl = $('wall-copy-controls');
+  if (!ctl) return;
+  const show =
+    state.mode === 'select' &&
+    state.viewMode !== 'wall' &&
+    !state.dimEditMode &&
+    state.selected >= 0 &&
+    state.items[state.selected]?.type === 'wall';
+  ctl.hidden = !show;
+}
+
+function duplicateSelectedWallCluster() {
+  if (state.selected < 0 || state.items[state.selected]?.type !== 'wall') return;
+  const res = duplicateWallClusterDownward(
+    state.items,
+    state.selected,
+    1.0,
+    state.settings.wallThickness
+  );
+  if (!res) return;
+  commitChange(res.items, { keepSelected: false });
+  state.selected = res.newSelectedIndex;
+  syncToolbarButtons();
+  setNotice(
+    `Đã copy ${res.copiedCount} đối tượng và dán xuống dưới ${formatLength(res.offsetY, state.settings)} (tổng ${formatLength(res.totalHeight, state.settings)} + 1000mm).`
+  );
+  draw();
+}
+
 function syncToolbarButtons() {
   const is3d = state.viewMode === '3d';
   $('undo').disabled = !canUndo();
   $('redo').disabled = !canRedo();
   $('delete').disabled = state.dimEditMode ? state.dimEditWall < 0 : state.selected < 0;
   syncWallViewBar();
+  syncWallCopyControls();
   if (!is3d && state.mode === 'move') {
     syncSizeInputForMode('move');
   }
@@ -1082,6 +1115,8 @@ export function initToolbar() {
   if (wallFlipAllBtn) wallFlipAllBtn.onclick = flipAllWallsAlign;
   if (wallAutoSnapBtn) wallAutoSnapBtn.onclick = toggleWallAutoSnap;
   if (orthoLockBtn) orthoLockBtn.onclick = toggleFreehandOrthoLock;
+  const copyClusterBtn = $('wall-copy-cluster-btn');
+  if (copyClusterBtn) copyClusterBtn.onclick = duplicateSelectedWallCluster;
   if (touchTab) {
     touchTab.onclick = () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));

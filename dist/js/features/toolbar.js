@@ -70,6 +70,7 @@ const TOOL_ICONS = {
   stairs: '<svg viewBox="0 0 24 24"><path d="M4 20h4v-4h4v-4h4V8h4"/></svg>',
   furniture: '<svg viewBox="0 0 24 24"><path d="M5 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5"/><path d="M3 12h18v5H3zM5 17v3M19 17v3"/></svg>',
   construction: '<svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+  copyCluster: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
 };
 
 function createIconButton(parent, iconSvg, title, onClick, id) {
@@ -830,23 +831,25 @@ export function removeSelected() {
 }
 
 function syncWallCopyControls() {
-  const ctl = $('wall-copy-controls');
-  if (!ctl) return;
-  const show =
-    state.mode === 'select' &&
+  const btn = $('wall-copy-cluster-btn');
+  if (!btn) return;
+  btn.hidden = state.viewMode === 'wall';
+  const canCopy =
     state.viewMode !== 'wall' &&
-    !state.dimEditMode &&
     state.selected >= 0 &&
     state.items[state.selected]?.type === 'wall';
-  ctl.hidden = !show;
+  btn.disabled = !canCopy;
 }
 
 function duplicateSelectedWallCluster() {
-  if (state.selected < 0 || state.items[state.selected]?.type !== 'wall') return;
+  if (state.selected < 0 || state.items[state.selected]?.type !== 'wall') {
+    setNotice('Hãy chọn 1 đoạn tường bất kỳ trước khi copy cụm.');
+    return;
+  }
   const res = duplicateWallClusterDownward(
     state.items,
     state.selected,
-    1.0,
+    2.0,
     state.settings.wallThickness
   );
   if (!res) return;
@@ -854,7 +857,7 @@ function duplicateSelectedWallCluster() {
   state.selected = res.newSelectedIndex;
   syncToolbarButtons();
   setNotice(
-    `Đã copy ${res.copiedCount} đối tượng và dán xuống dưới ${formatLength(res.offsetY, state.settings)} (tổng ${formatLength(res.totalHeight, state.settings)} + 1000mm).`
+    `Đã copy ${res.copiedCount} đối tượng và dán xuống dưới ${formatLength(res.offsetY, state.settings)} (tổng ${formatLength(res.totalHeight, state.settings)} + 2000mm).`
   );
   draw();
 }
@@ -1085,6 +1088,13 @@ export function initToolbar() {
     () => activateDockButton('construction', lastConstructionMode, getFirstConstructionMode()),
     'menu-construction-btn'
   );
+  createIconButton(
+    drawGroup,
+    TOOL_ICONS.copyCluster,
+    'Copy cụm tường & model liên quan (+2000mm)',
+    duplicateSelectedWallCluster,
+    'wall-copy-cluster-btn'
+  );
 
 
   initConstructionDock(selectDockModel);
@@ -1115,8 +1125,6 @@ export function initToolbar() {
   if (wallFlipAllBtn) wallFlipAllBtn.onclick = flipAllWallsAlign;
   if (wallAutoSnapBtn) wallAutoSnapBtn.onclick = toggleWallAutoSnap;
   if (orthoLockBtn) orthoLockBtn.onclick = toggleFreehandOrthoLock;
-  const copyClusterBtn = $('wall-copy-cluster-btn');
-  if (copyClusterBtn) copyClusterBtn.onclick = duplicateSelectedWallCluster;
   if (touchTab) {
     touchTab.onclick = () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }));

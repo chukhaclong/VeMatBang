@@ -872,28 +872,62 @@ export function snapWallSegmentToExistingFaces(
  * - chiều dài mới nhỏ hơn các thành phần cố định bên trong (cửa, khối, cột, vách giao) thì báo lỗi.
  * Trả về { items } hoặc { error }.
  */
-export function setWallLengthByDim(items, wallIndex, newValue, side = null, defaultThickness = WALL_THICKNESS) {
+/**
+ * Tìm nhóm tường thẳng hàng (coplanar) đại diện cho `wallIndex` khi sửa dim,
+ * đồng thời tìm đúng đoạn tường thành viên ở đầu trái/phải để kéo giãn / thu ngắn.
+ */
+function resolveCoplanarDimWall(items, wallIndex, defaultThickness = WALL_THICKNESS) {
   const wall = items[wallIndex];
-  if (!wall || wall.type !== 'wall') return { error: 'Không tìm thấy tường.' };
-  const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  if (!wall || wall.type !== 'wall') return null;
+  const group = getCoplanarWallDimGroups(items, defaultThickness).find(
+    (g) => g.repIndex === wallIndex || g.memberIndices.includes(wallIndex)
+  );
+  const refWall = group ? group.wall : wall;
+  const memberIndices = group ? group.memberIndices : [wallIndex];
+
+  const findEndWall = (atStart) => {
+    const targetPt = atStart ? [refWall.x, refWall.y] : [refWall.a, refWall.b];
+    let best = { index: wallIndex, isStart: atStart, dist: Infinity };
+    for (const idx of memberIndices) {
+      const m = items[idx];
+      if (!m || m.type !== 'wall') continue;
+      const d0 = Math.hypot(m.x - targetPt[0], m.y - targetPt[1]);
+      if (d0 < best.dist) best = { index: idx, isStart: true, dist: d0 };
+      const d1 = Math.hypot(m.a - targetPt[0], m.b - targetPt[1]);
+      if (d1 < best.dist) best = { index: idx, isStart: false, dist: d1 };
+    }
+    return best;
+  };
+
+  return { refWall, memberIndices, findEndWall };
+}
+
+export function setWallLengthByDim(items, wallIndex, newValue, side = null, defaultThickness = WALL_THICKNESS) {
+  const resolved = resolveCoplanarDimWall(items, wallIndex, defaultThickness);
+  if (!resolved) return { error: 'Không tìm thấy tường.' };
+  const { refWall, findEndWall } = resolved;
+  const len = Math.hypot(refWall.a - refWall.x, refWall.b - refWall.y);
   if (len < 1e-6) return { error: 'Tường không hợp lệ.' };
-  const ux = (wall.a - wall.x) / len;
-  const uy = (wall.b - wall.y) / len;
-  const thickness = wall.thickness ?? defaultThickness;
-  const [t0, t1] = getWallDimTrimRange(wall, items, defaultThickness, side);
+  const thickness = refWall.thickness ?? defaultThickness;
+  const [t0, t1] = getWallDimTrimRange(refWall, items, defaultThickness, side);
   const delta = newValue - (t1 - t0);
   if (Math.abs(delta) < 0.0005) return { items };
 
+  const endB = findEndWall(false);
+  const endA = findEndWall(true);
   // Cột luôn cố định: dời đầu tường không bị cột giữ (mặc định đầu cuối, nếu cột ở đó thì dời đầu đầu)
-  const endFree = (fs0) => !wallEndHeldByColumn(items, wallIndex, fs0, defaultThickness);
+  let targetEnd = endB;
   let fromStart = false;
-  if (!endFree(false)) {
-    if (!endFree(true)) return { error: 'Hai đầu tường đều gắn cột (cố định) — không đổi được chiều dài tường này.' };
+  if (wallEndHeldByColumn(items, endB.index, endB.isStart, defaultThickness)) {
+    if (wallEndHeldByColumn(items, endA.index, endA.isStart, defaultThickness)) {
+      return { error: 'Hai đầu tường đều gắn cột (cố định) — không đổi được chiều dài tường này.' };
+    }
+    targetEnd = endA;
     fromStart = true;
   }
 
   // Thành phần cố định bên trong (tính từ đầu giữ nguyên): không được ngắn hơn
-  const breaks = getWallDimBreaks(wall, items, thickness, t0, t1);
+  const breaks = getWallDimBreaks(refWall, items, thickness, t0, t1);
   const fixed = fromStart
     ? breaks.filter((b) => !(b.isWallDivider && b.start <= t0 + 0.005))
     : breaks.filter((b) => !(b.isWallDivider && b.end >= t1 - 0.005));
@@ -902,7 +936,7 @@ export function setWallLengthByDim(items, wallIndex, newValue, side = null, defa
     return { error: `Chiều dài mới nhỏ hơn các thành phần cố định bên trong tường (tối thiểu ${minLen.toFixed(3)} m).` };
   }
   if (len + delta < 0.05) return { error: 'Chiều dài mới quá nhỏ.' };
-  return resizeWallEnd(items, wallIndex, delta, fromStart, defaultThickness);
+  return resizeWallEnd(items, targetEnd.index, delta, targetEnd.isStart, defaultThickness);
 }
 
 /**
@@ -1100,7 +1134,7 @@ function resizeWallEnd(items, wallIndex, delta, fromStart, defaultThickness = WA
  * Các phần tử trên trục một tường (tính dọc tường từ điểm đầu): cửa đi / cửa sổ, khối lồi / lõm, cột, tường
  * giao (vách). Dùng để sửa từng dim đoạn.
  */
-export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) {
+export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS, memberIndices = null) {
   const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
   if (len < 1e-6) return [];
   const ux = (wall.a - wall.x) / len;
@@ -1109,6 +1143,8 @@ export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) 
   const ny = ux;
   const [minOff, maxOff] = getWallBodyRange(wall, defaultThickness);
   const along = (p) => (p[0] - wall.x) * ux + (p[1] - wall.y) * uy;
+  const memberSet = memberIndices ? new Set(memberIndices) : null;
+  const isMemberWall = (it, idx) => it === wall || (memberSet ? memberSet.has(idx) : false);
   const out = [];
   items.forEach((it, index) => {
     if (it.type === 'door' || it.type === 'window' || it.type === 'opening') {
@@ -1116,7 +1152,14 @@ export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) 
       if (seg) out.push({ kind: 'opening', index, start: seg.start, end: seg.end });
     } else if (it.type === 'wall_block') {
       const r = resolveWallBlock(it, items, defaultThickness);
-      if (r && r.host === wall) out.push({ kind: 'block', index, start: r.s0, end: r.s1, r });
+      if (r && (r.host === wall || (memberSet && memberSet.has(items.indexOf(r.host))))) {
+        // Quy đổi s0, s1 về trục của `wall` đại diện
+        const p0 = [r.host.x + r.ux * r.s0, r.host.y + r.uy * r.s0];
+        const p1 = [r.host.x + r.ux * r.s1, r.host.y + r.uy * r.s1];
+        const a0 = along(p0);
+        const a1 = along(p1);
+        out.push({ kind: 'block', index, start: Math.min(a0, a1), end: Math.max(a0, a1), r });
+      }
     } else if (it.type === 'column') {
       const rad = ((it.angle || 0) * Math.PI) / 180;
       const cs = Math.cos(rad);
@@ -1126,14 +1169,14 @@ export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) 
       if (Math.max(...offs) < minOff - 0.02 || Math.min(...offs) > maxOff + 0.02) return;
       const al = pts.map(along);
       out.push({ kind: 'column', index, start: Math.min(...al), end: Math.max(...al) });
-    } else if (it.type === 'wall' && it !== wall) {
+    } else if (it.type === 'wall' && !isMemberWall(it, index)) {
       const ol = Math.hypot(it.a - it.x, it.b - it.y);
       if (ol < 1e-6 || Math.abs((ux * (it.b - it.y) - uy * (it.a - it.x)) / ol) < 0.25) return;
       // Tường giao chạm thân tường này ở giữa (vách)
       const touch = [[it.x, it.y], [it.a, it.b]].some((p) => {
         const t = along(p);
         const o = (p[0] - wall.x) * nx + (p[1] - wall.y) * ny;
-        return t > 0.05 && t < len - 0.05 && o >= minOff - 0.02 && o <= maxOff + 0.02;
+        return t > 0.04 && t < len - 0.04 && o >= minOff - 0.04 && o <= maxOff + 0.04;
       });
       if (!touch) return;
       const poly = getWallCorners(it.x, it.y, it.a, it.b, it.align, it.thickness ?? defaultThickness);
@@ -1142,33 +1185,65 @@ export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) 
       out.push({ kind: 'divider', index, start: Math.min(...al), end: Math.max(...al) });
     }
   });
+
+  // Khối lồi của tường khác áp sát mặt tường này (VD khối ở góc trong)
+  for (const tb of getBumpsTouchingWall(wall, items, defaultThickness)) {
+    const bIdx = items.findIndex((it) => {
+      if (it?.type !== 'wall_block') return false;
+      const r = resolveWallBlock(it, items, defaultThickness);
+      if (!r || r.mode === 'recess') return false;
+      const fp = getBumpFootprint(r, defaultThickness);
+      const als = fp.map(along);
+      return Math.abs(Math.min(...als) - tb.s0) < 0.03 && Math.abs(Math.max(...als) - tb.s1) < 0.03;
+    });
+    if (bIdx >= 0) {
+      const r = resolveWallBlock(items[bIdx], items, defaultThickness);
+      out.push({ kind: 'touching_bump', index: bIdx, start: tb.s0, end: tb.s1, r });
+    }
+  }
+
   return out.sort((a, b) => a.start - b.start);
 }
 
 /**
  * Sửa một dim đoạn [s0, s1] của tường (mé `side`) thành `newValue`:
- * - đoạn là chính một phần tử (cửa, khối): đổi bề rộng phần tử, giữ mép đầu;
- * - đoạn khoảng trống kết thúc ở cuối dim: đổi chiều dài tường (như sửa dim tổng);
- * - đoạn khoảng trống khác: dời phần tử ngay sau đoạn đó (cửa, khối, cột, vách) theo độ chênh.
- * Không cho phần tử chồng lên phần tử kế tiếp / vượt quá đầu dim. Trả về { items } hoặc { error }.
+ * - hỗ trợ đầy đủ cả nhóm tường thẳng hàng (coplanar);
+ * - đoạn là chính một phần tử (cửa, tường thủng, khối, cột): đổi bề rộng phần tử, giữ mép đầu;
+ * - đoạn khoảng trống kết thúc ở cuối dim: đổi chiều dài tường;
+ * - đoạn khoảng trống khác: dời phần tử ngay sau đoạn đó (cửa, tường thủng, khối, vách) theo độ chênh.
+ * Trả về { items } hoặc { error }.
  */
 export function setWallSegmentByDim(items, wallIndex, side, s0, s1, newValue, defaultThickness = WALL_THICKNESS) {
-  const wall = items[wallIndex];
-  if (!wall || wall.type !== 'wall') return { error: 'Không tìm thấy tường.' };
+  const resolved = resolveCoplanarDimWall(items, wallIndex, defaultThickness);
+  if (!resolved) return { error: 'Không tìm thấy tường.' };
+  const { refWall: wall, memberIndices, findEndWall } = resolved;
   const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+  if (len < 1e-6) return { error: 'Tường không hợp lệ.' };
   const ux = (wall.a - wall.x) / len;
   const uy = (wall.b - wall.y) / len;
   const [t0, t1] = getWallDimTrimRange(wall, items, defaultThickness, side);
   const delta = newValue - (s1 - s0);
   if (Math.abs(delta) < 0.0005) return { items };
-  const eps = 0.012;
-  const els = getWallElements(wall, items, defaultThickness);
+  const eps = 0.025;
+  const els = getWallElements(wall, items, defaultThickness, memberIndices);
   const shiftItem = (arr, el, d) =>
     arr.map((it, i) => {
       if (i !== el.index) return it;
       if (el.kind === 'block') {
         const r = el.r;
-        return { ...it, ...makeWallBlock(r.host, { s0: r.s0 + d, s1: r.s1 + d, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: r.depth, mode: r.mode }) };
+        const dirSign = r.ux * ux + r.uy * uy >= 0 ? 1 : -1;
+        return {
+          ...it,
+          ...makeWallBlock(r.host, {
+            s0: r.s0 + d * dirSign,
+            s1: r.s1 + d * dirSign,
+            zBot: r.zBot,
+            zTop: r.zTop,
+            side: r.side,
+            depth: r.depth,
+            mode: r.mode,
+          }),
+        };
       }
       return { ...it, x: it.x + ux * d, y: it.y + uy * d };
     });
@@ -1187,21 +1262,41 @@ export function setWallSegmentByDim(items, wallIndex, side, s0, s1, newValue, de
     }
     if (self.kind === 'block') {
       const r = self.r;
-      const it = { ...items[self.index], ...makeWallBlock(r.host, { s0: r.s0, s1: r.s0 + newValue, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: r.depth, mode: r.mode }) };
+      const it = {
+        ...items[self.index],
+        ...makeWallBlock(r.host, { s0: r.s0, s1: r.s0 + newValue, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: r.depth, mode: r.mode }),
+      };
       return { items: items.map((x, i) => (i === self.index ? it : x)) };
     }
-    return { error: 'Không đổi được bề rộng cột bằng dim — hãy đánh dấu lại cột.' };
+    if (self.kind === 'touching_bump' && self.r) {
+      const r = self.r;
+      const it = {
+        ...items[self.index],
+        ...makeWallBlock(r.host, { s0: r.s0, s1: r.s1, zBot: r.zBot, zTop: r.zTop, side: r.side, depth: newValue, mode: r.mode }),
+      };
+      return { items: items.map((x, i) => (i === self.index ? it : x)) };
+    }
+    if (self.kind === 'column') {
+      const col = items[self.index];
+      const rad = ((col.angle || 0) * Math.PI) / 180;
+      const alignW = Math.abs(Math.cos(rad) * ux + Math.sin(rad) * uy) >= 0.7;
+      const nextCol = alignW ? { ...col, w: newValue } : { ...col, h: newValue };
+      return { items: items.map((x, i) => (i === self.index ? nextCol : x)) };
+    }
   }
 
-  // Phía trước đoạn (phần tử kết thúc ở s0, hoặc đầu dim) — dùng khi phía sau là cột (cố định)
+  const endB = findEndWall(false);
+  const endA = findEndWall(true);
+
+  // Phía trước đoạn (phần tử kết thúc ở s0, hoặc đầu dim)
   const shiftBefore = () => {
-    const prev = [...els].reverse().find((e) => Math.abs(e.end - s0) < eps);
+    const prev = [...els].reverse().find((e) => Math.abs(e.end - s0) < eps + 0.02);
     if (!prev) {
-      if (s0 > t0 + eps) return { error: 'Không tìm thấy phần tử trước đoạn dim này.' };
-      if (wallEndHeldByColumn(items, wallIndex, true, defaultThickness)) {
+      if (s0 > t0 + eps + 0.02) return null;
+      if (wallEndHeldByColumn(items, endA.index, endA.isStart, defaultThickness)) {
         return { error: 'Hai bên đoạn dim đều cố định (cột) — không đổi được đoạn này.' };
       }
-      return resizeWallEnd(items, wallIndex, delta, true, defaultThickness);
+      return resizeWallEnd(items, endA.index, delta, endA.isStart, defaultThickness);
     }
     if (prev.kind === 'column') return { error: 'Hai bên đoạn dim đều là cột (cố định) — không đổi được đoạn này.' };
     const before = [...els].reverse().find((e) => e.end <= prev.start + eps && e !== prev);
@@ -1211,28 +1306,47 @@ export function setWallSegmentByDim(items, wallIndex, side, s0, s1, newValue, de
       const moved = moveWallWithConnected(items, prev.index, -ux * delta, -uy * delta, 'keep_angle', defaultThickness);
       return { items: followTJunctions(items, moved, prev.index, defaultThickness) };
     }
+    if (prev.kind === 'touching_bump') return null;
     return { items: shiftItem(items, prev, -delta) };
   };
 
-  // 2. Khoảng trống kết thúc ở cuối dim: đổi chiều dài tường (đầu cuối có cột thì giữ đầu cuối, đổi phía trước)
+  // 2. Khoảng trống kết thúc ở cuối dim: đổi chiều dài đoạn tường ở đầu cuối
   if (s1 >= t1 - eps) {
-    if (wallEndHeldByColumn(items, wallIndex, false, defaultThickness)) return shiftBefore();
-    return resizeWallEnd(items, wallIndex, delta, false, defaultThickness);
+    if (wallEndHeldByColumn(items, endB.index, endB.isStart, defaultThickness)) {
+      const res = shiftBefore();
+      if (res) return res;
+    }
+    return resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
   }
 
   // 3. Khoảng trống khác: dời phần tử ngay sau đoạn (cột cố định thì dời phần tử phía trước)
-  const target = els.find((e) => Math.abs(e.start - s1) < eps);
-  if (target?.kind === 'column') return shiftBefore();
-  if (!target) return { error: 'Không tìm thấy phần tử sau đoạn dim này.' };
-  const after = els.find((e) => e.start >= target.end - eps && e !== target);
-  const maxEnd = after ? after.start : t1;
-  if (target.end + delta > maxEnd + 0.0005) return { error: 'Dời quá xa: phần tử sẽ chồng lên phần tử kế tiếp / vượt quá đầu tường.' };
-  if (s0 + newValue < s0 - 0.0005 || newValue < 0) return { error: 'Khoảng cách không hợp lệ.' };
-  if (target.kind === 'divider') {
-    const moved = moveWallWithConnected(items, target.index, ux * delta, uy * delta, 'keep_angle', defaultThickness);
-    return { items: followTJunctions(items, moved, target.index, defaultThickness) };
+  const target =
+    els.find((e) => Math.abs(e.start - s1) < eps) ||
+    els.find((e) => Math.abs(e.start - s1) < 0.06);
+  if (target?.kind === 'column' || target?.kind === 'touching_bump') {
+    const res = shiftBefore();
+    if (res) return res;
   }
-  return { items: shiftItem(items, target, delta) };
+  if (target && target.kind !== 'column' && target.kind !== 'touching_bump') {
+    const after = els.find((e) => e.start >= target.end - eps && e !== target);
+    const maxEnd = after ? after.start : t1;
+    if (target.end + delta > maxEnd + 0.0005) return { error: 'Dời quá xa: phần tử sẽ chồng lên phần tử kế tiếp / vượt quá đầu tường.' };
+    if (newValue < 0) return { error: 'Khoảng cách không hợp lệ.' };
+    if (target.kind === 'divider') {
+      const moved = moveWallWithConnected(items, target.index, ux * delta, uy * delta, 'keep_angle', defaultThickness);
+      return { items: followTJunctions(items, moved, target.index, defaultThickness) };
+    }
+    return { items: shiftItem(items, target, delta) };
+  }
+
+  // 4. Dự phòng: nếu đoạn sát mép cuối tường (VD bị trừ độ dày tường góc) hoặc không có phần tử sau ->
+  // ưu tiên dời phần tử phía trước (nếu có ở s0) hoặc kéo giãn / thu ngắn đầu cuối tường
+  if (s1 >= t1 - (wall.thickness ?? defaultThickness) - 0.06) {
+    return resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
+  }
+  const beforeRes = shiftBefore();
+  if (beforeRes && !beforeRes.error) return beforeRes;
+  return resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
 }
 
 /**
@@ -1432,7 +1546,95 @@ export function setFreeDimValue(items, dimIndex, newValue, defaultThickness = WA
     }
   }
 
-  return { error: 'Dim tự do này không đo độ dày tường / tường dày / cột nên chưa thể tự sửa kích thước.' };
+  // 4. Kiểm tra dim đặt giữa 2 tường song song (khoảng thông thủy giữa 2 tường) -> dời tường ở đầu p2
+  const findWallAtPointPerp = (pt) => {
+    for (let i = 0; i < items.length; i++) {
+      const w = items[i];
+      if (w?.type !== 'wall') continue;
+      const wLen = Math.hypot(w.a - w.x, w.b - w.y);
+      if (wLen < 1e-6) continue;
+      const wux = (w.a - w.x) / wLen;
+      const wuy = (w.b - w.y) / wLen;
+      // Tường phải vuông góc với hướng dim
+      if (Math.abs(uxDim * wux + uyDim * wuy) > 0.18) continue;
+      const s = (pt[0] - w.x) * wux + (pt[1] - w.y) * wuy;
+      if (s < -0.18 || s > wLen + 0.18) continue;
+      const wnx = -wuy;
+      const wny = wux;
+      const o = (pt[0] - w.x) * wnx + (pt[1] - w.y) * wny;
+      const [minO, maxO] = getWallBodyRange(w, defaultThickness);
+      if (o >= minO - tolOff && o <= maxO + tolOff) return i;
+    }
+    return -1;
+  };
+  const wallAtP1 = findWallAtPointPerp(p1);
+  const wallAtP2 = findWallAtPointPerp(p2);
+  if (wallAtP2 >= 0 && wallAtP2 !== wallAtP1) {
+    const curDist = Math.abs(rawDx * uxDim + rawDy * uyDim);
+    const signDir = rawDx * uxDim + rawDy * uyDim >= 0 ? 1 : -1;
+    const delta = (newValue - curDist) * signDir;
+    const moved = moveWallWithConnected(items, wallAtP2, uxDim * delta, uyDim * delta, 'keep_angle', defaultThickness);
+    const synced = followTJunctions(items, moved, wallAtP2, defaultThickness);
+    const nextDim = {
+      ...dim,
+      x2: dim.x2 + uxDim * delta,
+      y2: dim.y2 + uyDim * delta,
+    };
+    return {
+      items: synced.map((x, idx) => (idx === dimIndex ? nextDim : x)),
+      label: 'khoảng cách tường',
+    };
+  }
+  if (wallAtP1 >= 0 && wallAtP2 < 0) {
+    const curDist = Math.abs(rawDx * uxDim + rawDy * uyDim);
+    const signDir = rawDx * uxDim + rawDy * uyDim >= 0 ? 1 : -1;
+    const delta = (newValue - curDist) * signDir;
+    const moved = moveWallWithConnected(items, wallAtP1, -uxDim * delta, -uyDim * delta, 'keep_angle', defaultThickness);
+    const synced = followTJunctions(items, moved, wallAtP1, defaultThickness);
+    const nextDim = {
+      ...dim,
+      x1: dim.x1 - uxDim * delta,
+      y1: dim.y1 - uyDim * delta,
+    };
+    return {
+      items: synced.map((x, idx) => (idx === dimIndex ? nextDim : x)),
+      label: 'khoảng cách tường',
+    };
+  }
+
+  // 5. Dim đặt dọc theo 1 tường -> co giãn đầu cuối tường đó
+  for (let i = 0; i < items.length; i++) {
+    const w = items[i];
+    if (w?.type !== 'wall') continue;
+    const wLen = Math.hypot(w.a - w.x, w.b - w.y);
+    if (wLen < 1e-6) continue;
+    const wux = (w.a - w.x) / wLen;
+    const wuy = (w.b - w.y) / wLen;
+    if (Math.abs(uxDim * wux + uyDim * wuy) < 0.95) continue;
+    const wnx = -wuy;
+    const wny = wux;
+    const [minO, maxO] = getWallBodyRange(w, defaultThickness);
+    const o1 = (p1[0] - w.x) * wnx + (p1[1] - w.y) * wny;
+    const o2 = (p2[0] - w.x) * wnx + (p2[1] - w.y) * wny;
+    if (o1 < minO - 0.1 || o1 > maxO + 0.1 || o2 < minO - 0.1 || o2 > maxO + 0.1) continue;
+    const curDist = Math.abs(rawDx * uxDim + rawDy * uyDim);
+    const delta = newValue - curDist;
+    const res = resizeWallEnd(items, i, delta, false, defaultThickness);
+    if (res && !res.error) {
+      const signDir = rawDx * uxDim + rawDy * uyDim >= 0 ? 1 : -1;
+      const nextDim = {
+        ...dim,
+        x2: dim.x2 + uxDim * delta * signDir,
+        y2: dim.y2 + uyDim * delta * signDir,
+      };
+      return {
+        items: res.items.map((x, idx) => (idx === dimIndex ? nextDim : x)),
+        label: 'chiều dài tường',
+      };
+    }
+  }
+
+  return { error: 'Dim tự do này không gắn với tường / tường dày / cột nào.' };
 }
 
 /**

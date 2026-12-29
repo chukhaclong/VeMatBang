@@ -1444,8 +1444,13 @@ function findPlanWallLengthDim(event) {
   if (seg.tier === 'seg') {
     return { planWall: true, kind: 'wall_segment', tier: 'seg', wallIndex: seg.wallIndex, side: seg.side, s0: seg.s0, s1: seg.s1, valueMeters: seg.s1 - seg.s0 };
   }
-  const [t0, t1] = getWallDimTrimRange(wall, state.items, state.settings.wallThickness, seg.side);
-  return { planWall: true, kind: 'wall_length', wallIndex: seg.wallIndex, side: seg.side, valueMeters: t1 - t0 };
+  const valueMeters = Number.isFinite(seg.s1 - seg.s0) && seg.s1 - seg.s0 > 0
+    ? seg.s1 - seg.s0
+    : (() => {
+        const [t0, t1] = getWallDimTrimRange(wall, state.items, state.settings.wallThickness, seg.side);
+        return t1 - t0;
+      })();
+  return { planWall: true, kind: 'wall_length', wallIndex: seg.wallIndex, side: seg.side, valueMeters };
 }
 
 /** Khoảng cách điểm p tới đoạn ab. */

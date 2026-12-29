@@ -105,6 +105,120 @@ function syncDimLockToggleBtn(locked) {
     : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
 }
 
+function computeSafeDimRect(sheet) {
+  const rect = sheet.getBoundingClientRect();
+  let safeTop = 14;
+  let safeBottom = rect.height - 14;
+  let safeLeft = 14;
+  let safeRight = rect.width - 14;
+
+  // Tránh các thanh công cụ / cụm nút đang hiển thị trên màn hình
+  const obstacleIds = [
+    'view-tools',
+    'edit-tools',
+    'view3d-controls',
+    'model-tools',
+    'block-tools',
+    'wall-quick-controls',
+    'dim-offset-controls',
+    'wall-move-controls',
+    'draw-keypad-panel',
+    'draw-directions-panel',
+    'elevation-minimap',
+    'layer-panel',
+    'touch-tab',
+  ];
+  for (const id of obstacleIds) {
+    const el = $(id);
+    if (!el || el.hidden || !el.offsetWidth || !el.offsetHeight) continue;
+    const r = el.getBoundingClientRect();
+    const relTop = r.top - rect.top;
+    const relBottom = r.bottom - rect.top;
+    const relLeft = r.left - rect.left;
+    const relRight = r.right - rect.left;
+    if (relBottom <= 0 || relTop >= rect.height) continue;
+
+    // Nút nằm ở nửa trên -> đẩy safeTop xuống dưới nút
+    if (relTop < rect.height * 0.35 && relBottom < rect.height * 0.55) {
+      safeTop = Math.max(safeTop, relBottom + 10);
+    } else if (relTop > rect.height * 0.55) {
+      // Bàn phím số / nút nằm nửa dưới -> đẩy safeBottom lên trên
+      safeBottom = Math.min(safeBottom, relTop - 10);
+    } else if (relRight < rect.width * 0.32) {
+      safeLeft = Math.max(safeLeft, relRight + 10);
+    } else if (relLeft > rect.width * 0.68) {
+      safeRight = Math.min(safeRight, relLeft - 10);
+    }
+  }
+
+  // Tránh bàn phím ảo trên điện thoại (visualViewport)
+  const vv = window.visualViewport;
+  if (vv) {
+    const vvBottom = vv.offsetTop + vv.height;
+    const kbOverlap = rect.bottom - vvBottom;
+    if (kbOverlap > 40) {
+      safeBottom = Math.min(safeBottom, rect.height - kbOverlap - 12);
+    } else if (sheet.classList.contains('touch-ui') || window.matchMedia?.('(pointer: coarse)')?.matches) {
+      // Dự phòng trước khi bàn phím ảo trượt xong trên điện thoại
+      safeBottom = Math.min(safeBottom, Math.round(rect.height * 0.56));
+    }
+  }
+
+  if (safeBottom - safeTop < 96) {
+    safeTop = Math.min(safeTop, Math.max(12, safeBottom - 96));
+  }
+  if (safeRight - safeLeft < 210) {
+    safeLeft = 12;
+    safeRight = Math.max(222, rect.width - 12);
+  }
+  return { safeLeft, safeTop, safeRight, safeBottom, rect };
+}
+
+function positionDimPopoverInSafeZone(hitbox, clientX, clientY) {
+  const popover = $('dim-edit-popover');
+  const sheet = $('sheet');
+  if (!popover || !sheet) return;
+  const { safeLeft, safeTop, safeRight, safeBottom, rect } = computeSafeDimRect(sheet);
+  const popW = Math.max(196, popover.offsetWidth || 196);
+  const popH = Math.max(42, popover.offsetHeight || 42);
+
+  let anchorX = Number.isFinite(clientX) ? clientX - rect.left : (safeLeft + safeRight) / 2;
+  let anchorY = Number.isFinite(clientY) ? clientY - rect.top : (safeTop + safeBottom) / 2;
+
+  // Nếu là dim 2D (có worldPoint): tự pan khung nhìn đưa dim vào đúng tâm vùng nhìn rõ
+  if (hitbox?.planWall && Array.isArray(hitbox.worldPoint) && (state.viewMode === 'plan' || state.viewMode === 'top')) {
+    const [wx, wy] = hitbox.worldPoint;
+    const scale = state.viewport.scale;
+    const targetX = (safeLeft + safeRight) / 2;
+    // Đặt dim ở khoảng 38% chiều cao vùng an toàn để ô nhập nằm gọn ngay bên dưới mà không che dim
+    const targetY = safeTop + Math.min((safeBottom - safeTop) * 0.4, Math.max(28, safeBottom - safeTop - popH - 36));
+    const curX = state.viewport.origin[0] + wx * scale;
+    const curY = state.viewport.origin[1] + wy * scale;
+    state.viewport.origin[0] += targetX - curX;
+    state.viewport.origin[1] += targetY - curY;
+    anchorX = targetX;
+    anchorY = targetY;
+    draw();
+  }
+
+  const left = Math.max(safeLeft, Math.min(safeRight - popW, anchorX - popW / 2));
+  let top = anchorY + 26;
+  if (top + popH > safeBottom) {
+    top = Math.max(safeTop, anchorY - popH - 22);
+  }
+  top = Math.max(safeTop, Math.min(safeBottom - popH, top));
+  popover.style.left = `${Math.round(left)}px`;
+  popover.style.top = `${Math.round(top)}px`;
+}
+
+if (typeof window !== 'undefined' && window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    if (activeDimEdit) {
+      positionDimPopoverInSafeZone(activeDimEdit);
+    }
+  });
+}
+
 function openDimEditPopover(hitbox, clientX, clientY) {
   const popover = $('dim-edit-popover');
   const input = $('dim-edit-input');
@@ -118,12 +232,8 @@ function openDimEditPopover(hitbox, clientX, clientY) {
     // Mặc định bật khoá sau khi sửa để các lần sửa dim khác không làm lệch kích thước này
     syncDimLockToggleBtn(true);
   }
-  const rect = sheet.getBoundingClientRect();
-  const left = Math.max(12, Math.min(rect.width - 204, clientX - rect.left - 50));
-  const top = Math.max(12, Math.min(rect.height - 54, clientY - rect.top - 18));
-  popover.style.left = `${Math.round(left)}px`;
-  popover.style.top = `${Math.round(top)}px`;
   popover.hidden = false;
+  positionDimPopoverInSafeZone(hitbox, clientX, clientY);
 
   input.value = formatNumber(hitbox.valueMeters, state.settings);
   input.focus();
@@ -1454,14 +1564,15 @@ function findPlanWallLengthDim(event) {
   }
   if (!best) return null;
   const { seg } = best;
+  const worldPoint = seg.t || [(seg.a[0] + seg.b[0]) / 2, (seg.a[1] + seg.b[1]) / 2];
   const target = state.items[seg.wallIndex];
   if (seg.tier === 'free' && target?.type === 'dimension') {
-    return { planWall: true, kind: 'free_dim', tier: 'free', dimIndex: seg.wallIndex, valueMeters: seg.s1 - seg.s0 };
+    return { planWall: true, kind: 'free_dim', tier: 'free', dimIndex: seg.wallIndex, valueMeters: seg.s1 - seg.s0, worldPoint };
   }
   const wall = target;
   if (!wall || wall.type !== 'wall') return null;
   if (seg.tier === 'seg') {
-    return { planWall: true, kind: 'wall_segment', tier: 'seg', wallIndex: seg.wallIndex, side: seg.side, s0: seg.s0, s1: seg.s1, valueMeters: seg.s1 - seg.s0 };
+    return { planWall: true, kind: 'wall_segment', tier: 'seg', wallIndex: seg.wallIndex, side: seg.side, s0: seg.s0, s1: seg.s1, valueMeters: seg.s1 - seg.s0, worldPoint };
   }
   const valueMeters = Number.isFinite(seg.s1 - seg.s0) && seg.s1 - seg.s0 > 0
     ? seg.s1 - seg.s0
@@ -1469,7 +1580,7 @@ function findPlanWallLengthDim(event) {
         const [t0, t1] = getWallDimTrimRange(wall, state.items, state.settings.wallThickness, seg.side);
         return t1 - t0;
       })();
-  return { planWall: true, kind: 'wall_length', wallIndex: seg.wallIndex, side: seg.side, valueMeters };
+  return { planWall: true, kind: 'wall_length', wallIndex: seg.wallIndex, side: seg.side, valueMeters, worldPoint };
 }
 
 /** Khoảng cách điểm p tới đoạn ab. */
@@ -1806,6 +1917,14 @@ export function initCanvasInteraction() {
           setNotice(`⚠ ${res.error}`);
           window.alert?.(res.error);
           return;
+        }
+        if (res.needsConfirm) {
+          const accepted = window.confirm ? window.confirm(res.confirmMessage) : true;
+          if (!accepted) {
+            hideDimEditPopover();
+            setNotice('Đã bỏ qua — không sửa dim để giữ các cạnh tường song song với màn hình.');
+            return;
+          }
         }
         const nextItems =
           hit.tier === 'free'

@@ -982,9 +982,14 @@ export function setWallLengthByDim(
     return { error: `Chiều dài mới nhỏ hơn các thành phần cố định bên trong tường (tối thiểu ${minLen.toFixed(3)} m).` };
   }
   if (len + delta < 0.05) return { error: 'Chiều dài mới quá nhỏ.' };
-  const res = resizeWallEnd(items, targetEnd.index, delta, targetEnd.isStart, defaultThickness);
+  let res = resizeWallEnd(items, targetEnd.index, delta, targetEnd.isStart, defaultThickness);
+  if (res.needsConfirm && !fromStart && !wallEndHeldByColumn(items, endA.index, endA.isStart, defaultThickness)) {
+    const alt = resizeWallEnd(items, endA.index, delta, endA.isStart, defaultThickness);
+    if (!alt.error && !alt.needsConfirm) res = alt;
+  }
   if (res.error) return res;
   return {
+    ...res,
     items: res.items.map((w, i) =>
       memberIndices.includes(i) ? { ...w, lengthLocked: lockAfterEdit } : w
     ),
@@ -1110,6 +1115,16 @@ function wallEndHeldByColumn(items, wallIndex, fromStart, defaultThickness = WAL
   return false;
 }
 
+/** Kiểm tra tường có đang song song với cạnh màn hình (ngang 0°/180° hoặc dọc 90°/270°) hay không. */
+function isScreenParallelWall(w) {
+  if (!w || w.type !== 'wall') return false;
+  const dx = Math.abs(w.a - w.x);
+  const dy = Math.abs(w.b - w.y);
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return true;
+  return dx / len < 0.015 || dy / len < 0.015;
+}
+
 /**
  * Dời một đầu tường (đầu cuối, hoặc đầu đầu nếu `fromStart`) dọc trục tường thêm `delta` (dương = dài thêm):
  * tường nối ở đầu đó dời theo (giữ góc), hoặc đổi góc khi tường nối & tường kế đều đã khóa chiều dài.
@@ -1174,10 +1189,23 @@ function resizeWallEnd(items, wallIndex, delta, fromStart, defaultThickness = WA
       if (i === sIndex) return moveEnd(w, C, newC);
       return w;
     });
+    // Kiểm tra xem có cạnh tường nào đang song song với cạnh màn hình bị đổi thành góc lệch hay không
+    // (các tường vốn đã thiết lập góc xiên không song song màn hình thì không tính vào)
+    const breaksOrtho = [rIndex, sIndex].some(
+      (idx) => idx >= 0 && isScreenParallelWall(items[idx]) && !isScreenParallelWall(next[idx])
+    );
+    if (breaksOrtho) {
+      return {
+        items: lock(next),
+        needsConfirm: true,
+        confirmMessage:
+          'Các cạnh tường liên quan đều đã khoá kích thước. Sửa dim này sẽ tạo góc tường không còn song song với cạnh màn hình. Bạn có đồng ý tiếp tục vẽ không?',
+      };
+    }
     return { items: lock(next) };
   }
 
-  // Dời tường nối R theo hướng trục tường (giữ góc các tường liên quan)
+  // Dời tường nối R theo hướng trục tường (giữ nguyên góc, các cạnh song song màn hình vẫn giữ song song)
   const moved = moveWallWithConnected(items, rIndex, ux * delta, uy * delta, 'keep_angle', defaultThickness);
   return { items: lock(followTJunctions(items, moved, rIndex, defaultThickness)) };
 }
@@ -1424,7 +1452,7 @@ export function setWallSegmentByDim(
         return { error: 'Hai bên đoạn dim đều cố định (cột) — không đổi được đoạn này.' };
       }
       const rA = resizeWallEnd(items, endA.index, delta, endA.isStart, defaultThickness);
-      return rA.error ? rA : { items: applySegmentLock(rA.items, s0, s0 + newValue) };
+      return rA.error ? rA : { ...rA, items: applySegmentLock(rA.items, s0, s0 + newValue) };
     }
     if (prev.kind === 'column') return { error: 'Hai bên đoạn dim đều là cột (cố định) — không đổi được đoạn này.' };
     const before = [...els].reverse().find((e) => e.cEnd <= prev.cStart + eps && e !== prev);
@@ -1449,7 +1477,7 @@ export function setWallSegmentByDim(
       if (res) return res;
     }
     const rB = resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
-    return rB.error ? rB : { items: applySegmentLock(rB.items, s0, s0 + newValue) };
+    return rB.error ? rB : { ...rB, items: applySegmentLock(rB.items, s0, s0 + newValue) };
   }
 
   // 3. Khoảng trống khác: dời phần tử ngay sau đoạn (nếu phía sau có đoạn đã khoá hoặc không đủ chỗ thì dời cả cụm + đầu cuối tường)
@@ -1478,12 +1506,12 @@ export function setWallSegmentByDim(
   // 4. Dự phòng: kéo giãn / thu ngắn đầu cuối tường
   if (s1 >= t1 - (wall.thickness ?? defaultThickness) - 0.06) {
     const rB = resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
-    return rB.error ? rB : { items: applySegmentLock(rB.items, s0, s0 + newValue) };
+    return rB.error ? rB : { ...rB, items: applySegmentLock(rB.items, s0, s0 + newValue) };
   }
   const beforeRes = shiftBefore();
   if (beforeRes && !beforeRes.error) return beforeRes;
   const rFallback = resizeWallEnd(items, endB.index, delta, endB.isStart, defaultThickness);
-  return rFallback.error ? rFallback : { items: applySegmentLock(rFallback.items, s0, s0 + newValue) };
+  return rFallback.error ? rFallback : { ...rFallback, items: applySegmentLock(rFallback.items, s0, s0 + newValue) };
 }
 
 /**

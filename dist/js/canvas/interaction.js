@@ -29,6 +29,7 @@ import {
   getMiteredWalls,
   connectFreehandWall,
   setWallSegmentByDim,
+  setFreeDimValue,
   findDimSnapPoint,
   getWallDimTrimRange,
   setWallLengthByDim,
@@ -1434,7 +1435,11 @@ function findPlanWallLengthDim(event) {
   }
   if (!best) return null;
   const { seg } = best;
-  const wall = state.items[seg.wallIndex];
+  const target = state.items[seg.wallIndex];
+  if (seg.tier === 'free' && target?.type === 'dimension') {
+    return { planWall: true, kind: 'free_dim', tier: 'free', dimIndex: seg.wallIndex, valueMeters: seg.s1 - seg.s0 };
+  }
+  const wall = target;
   if (!wall || wall.type !== 'wall') return null;
   if (seg.tier === 'seg') {
     return { planWall: true, kind: 'wall_segment', tier: 'seg', wallIndex: seg.wallIndex, side: seg.side, s0: seg.s0, s1: seg.s1, valueMeters: seg.s1 - seg.s0 };
@@ -1754,13 +1759,15 @@ export function initCanvasInteraction() {
       if (activeDimEdit.planWall) {
         const hit = activeDimEdit;
         if (!(meters > 0)) {
-          setNotice('Chiều dài tường phải lớn hơn 0.');
+          setNotice('Kích thước phải lớn hơn 0.');
           return;
         }
         const res =
-          hit.tier === 'seg'
-            ? setWallSegmentByDim(state.items, hit.wallIndex, hit.side, hit.s0, hit.s1, meters, state.settings.wallThickness)
-            : setWallLengthByDim(state.items, hit.wallIndex, meters, hit.side, state.settings.wallThickness);
+          hit.tier === 'free'
+            ? setFreeDimValue(state.items, hit.dimIndex, meters, state.settings.wallThickness)
+            : hit.tier === 'seg'
+              ? setWallSegmentByDim(state.items, hit.wallIndex, hit.side, hit.s0, hit.s1, meters, state.settings.wallThickness)
+              : setWallLengthByDim(state.items, hit.wallIndex, meters, hit.side, state.settings.wallThickness);
         if (res.error) {
           // Cảnh báo, giữ ô nhập để sửa lại
           setNotice(`⚠ ${res.error}`);
@@ -1770,9 +1777,11 @@ export function initCanvasInteraction() {
         hideDimEditPopover();
         commitChange(res.items, { keepSelected: true });
         setNotice(
-          hit.tier === 'seg'
-            ? `Đã đặt đoạn dim ${formatLength(meters, state.settings)}.`
-            : `Đã đặt chiều dài tường ${formatLength(meters, state.settings)} — các tường liên quan tự cập nhật.`
+          hit.tier === 'free'
+            ? `Đã đặt ${res.label || 'kích thước'} ${formatLength(meters, state.settings)}.`
+            : hit.tier === 'seg'
+              ? `Đã đặt đoạn dim ${formatLength(meters, state.settings)}.`
+              : `Đã đặt chiều dài tường ${formatLength(meters, state.settings)} — các tường liên quan tự cập nhật.`
         );
         return;
       }
@@ -1795,14 +1804,14 @@ export function initCanvasInteraction() {
       }
 
       const item = state.items[itemIndex];
-      if (!item || (item.type !== 'wall_item' && item.type !== 'window' && item.type !== 'door')) {
+      if (!item || (item.type !== 'wall_item' && item.type !== 'window' && item.type !== 'door' && item.type !== 'opening')) {
         hideDimEditPopover();
         return;
       }
 
       let next = { ...item };
-      if (item.type === 'window' || item.type === 'door') {
-        const isDoor = item.type === 'door';
+      if (item.type === 'window' || item.type === 'door' || item.type === 'opening') {
+        const isDoor = item.type === 'door' || item.type === 'opening';
         const curH = Math.max(
           0.2,
           Math.min(wallHeight, next.elevH ?? (isDoor ? Math.min(2.1, wallHeight) : Math.min(1.2, wallHeight * 0.45)))

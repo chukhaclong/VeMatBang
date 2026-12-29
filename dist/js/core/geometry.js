@@ -1111,7 +1111,7 @@ export function getWallElements(wall, items, defaultThickness = WALL_THICKNESS) 
   const along = (p) => (p[0] - wall.x) * ux + (p[1] - wall.y) * uy;
   const out = [];
   items.forEach((it, index) => {
-    if (it.type === 'door' || it.type === 'window') {
+    if (it.type === 'door' || it.type === 'window' || it.type === 'opening') {
       const seg = getWallOpenings(wall, [it], defaultThickness)[0];
       if (seg) out.push({ kind: 'opening', index, start: seg.start, end: seg.end });
     } else if (it.type === 'wall_block') {
@@ -1233,6 +1233,206 @@ export function setWallSegmentByDim(items, wallIndex, side, s0, s1, newValue, de
     return { items: followTJunctions(items, moved, target.index, defaultThickness) };
   }
   return { items: shiftItem(items, target, delta) };
+}
+
+/**
+ * Sửa giá trị của một dim tự do (`type: 'dimension'`) đặt ngang độ dày:
+ * 1. Tường dày / khối lồi / khối lõm (`wall_block`): chỉnh độ dày riêng chỗ đặt dim (độ lồi hoặc tổng dày tường + lồi).
+ * 2. Đoạn tường (`wall`): chỉnh riêng độ dày (`thickness`) của đúng đoạn tường tại chỗ đặt dim.
+ * 3. Cột (`column`): chỉnh chiều rộng / độ dày cột theo phương đặt dim.
+ * Đồng thời cập nhật lại vị trí 2 đầu dim khớp với mặt mới.
+ */
+export function setFreeDimValue(items, dimIndex, newValue, defaultThickness = WALL_THICKNESS) {
+  const dim = items[dimIndex];
+  if (!dim || dim.type !== 'dimension') return { error: 'Không tìm thấy dim.' };
+  if (!(newValue > 0.01)) return { error: 'Kích thước phải lớn hơn 0.' };
+
+  const p1 = [dim.x1, dim.y1];
+  const p2 = [dim.x2, dim.y2];
+  const rawDx = p2[0] - p1[0];
+  const rawDy = p2[1] - p1[1];
+  const rawLen = Math.hypot(rawDx, rawDy);
+  const uxDim = Number.isFinite(dim.dx) ? dim.dx : rawLen > 1e-6 ? rawDx / rawLen : 1;
+  const uyDim = Number.isFinite(dim.dy) ? dim.dy : rawLen > 1e-6 ? rawDy / rawLen : 0;
+  const tolOff = 0.06;
+
+  // 1. Kiểm tra dim đặt trên khối tường dày (wall_block: bump / recess)
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it?.type !== 'wall_block') continue;
+    const r = resolveWallBlock(it, items, defaultThickness);
+    if (!r) continue;
+    // Dim phải vuông góc với trục tường chủ
+    if (Math.abs(uxDim * r.ux + uyDim * r.uy) > 0.18) continue;
+    const s1 = (p1[0] - r.host.x) * r.ux + (p1[1] - r.host.y) * r.uy;
+    const s2 = (p2[0] - r.host.x) * r.ux + (p2[1] - r.host.y) * r.uy;
+    if (s1 < r.s0 - 0.18 || s1 > r.s1 + 0.18 || s2 < r.s0 - 0.18 || s2 > r.s1 + 0.18) continue;
+
+    const nx = -r.uy;
+    const ny = r.ux;
+    const [minOff, maxOff] = getWallBodyRange(r.host, defaultThickness);
+    const wallT = r.host.thickness ?? defaultThickness;
+    const face = r.side > 0 ? maxOff : minOff;
+    const backFace = r.side > 0 ? minOff : maxOff;
+    const far = r.mode === 'recess' ? face - r.side * r.depth : face + r.side * r.depth;
+    const o1 = (p1[0] - r.host.x) * nx + (p1[1] - r.host.y) * ny;
+    const o2 = (p2[0] - r.host.x) * nx + (p2[1] - r.host.y) * ny;
+
+    const isFaceFar =
+      (Math.abs(o1 - face) <= tolOff && Math.abs(o2 - far) <= tolOff) ||
+      (Math.abs(o2 - face) <= tolOff && Math.abs(o1 - far) <= tolOff);
+    const isTotalThick =
+      r.mode !== 'recess' &&
+      ((Math.abs(o1 - backFace) <= tolOff && Math.abs(o2 - far) <= tolOff) ||
+        (Math.abs(o2 - backFace) <= tolOff && Math.abs(o1 - far) <= tolOff));
+
+    if (!isFaceFar && !isTotalThick) continue;
+
+    let nextDepth = newValue;
+    if (isTotalThick) {
+      if (newValue <= wallT + 0.01) {
+        return { error: `Tổng độ dày phải lớn hơn độ dày tường gốc (${Math.round(wallT * 1000)}mm).` };
+      }
+      nextDepth = newValue - wallT;
+    } else if (r.mode === 'recess' && newValue >= wallT - 0.01) {
+      return { error: `Độ sâu khối lõm phải nhỏ hơn độ dày tường (${Math.round(wallT * 1000)}mm).` };
+    }
+
+    const nextFar = r.mode === 'recess' ? face - r.side * nextDepth : face + r.side * nextDepth;
+    const shiftFar = nextFar - far;
+    const p1IsFar = Math.abs(o1 - far) <= Math.abs(o2 - far);
+    const nextDim = {
+      ...dim,
+      x1: p1IsFar ? dim.x1 + nx * shiftFar : dim.x1,
+      y1: p1IsFar ? dim.y1 + ny * shiftFar : dim.y1,
+      x2: !p1IsFar ? dim.x2 + nx * shiftFar : dim.x2,
+      y2: !p1IsFar ? dim.y2 + ny * shiftFar : dim.y2,
+    };
+    const nextBlock = {
+      ...it,
+      ...makeWallBlock(r.host, {
+        s0: r.s0,
+        s1: r.s1,
+        zBot: r.zBot,
+        zTop: r.zTop,
+        side: r.side,
+        depth: nextDepth,
+        mode: r.mode,
+      }),
+    };
+    return {
+      items: items.map((x, idx) => (idx === i ? nextBlock : idx === dimIndex ? nextDim : x)),
+      label: isTotalThick ? 'độ dày vị trí tường dày' : r.mode === 'recess' ? 'độ sâu khối lõm' : 'độ dày khối lồi',
+    };
+  }
+
+  // 2. Kiểm tra dim đặt ngang qua 2 mặt của một đoạn tường riêng lẻ -> chỉnh độ dày riêng đoạn tường đó
+  for (let i = 0; i < items.length; i++) {
+    const wall = items[i];
+    if (wall?.type !== 'wall') continue;
+    const len = Math.hypot(wall.a - wall.x, wall.b - wall.y);
+    if (len < 1e-6) continue;
+    const ux = (wall.a - wall.x) / len;
+    const uy = (wall.b - wall.y) / len;
+    if (Math.abs(uxDim * ux + uyDim * uy) > 0.18) continue;
+
+    const s1 = (p1[0] - wall.x) * ux + (p1[1] - wall.y) * uy;
+    const s2 = (p2[0] - wall.x) * ux + (p2[1] - wall.y) * uy;
+    if (s1 < -0.18 || s1 > len + 0.18 || s2 < -0.18 || s2 > len + 0.18) continue;
+
+    const nx = -uy;
+    const ny = ux;
+    const [minOff, maxOff] = getWallBodyRange(wall, defaultThickness);
+    const o1 = (p1[0] - wall.x) * nx + (p1[1] - wall.y) * ny;
+    const o2 = (p2[0] - wall.x) * nx + (p2[1] - wall.y) * ny;
+    const spansWall =
+      (Math.abs(o1 - minOff) <= tolOff && Math.abs(o2 - maxOff) <= tolOff) ||
+      (Math.abs(o2 - minOff) <= tolOff && Math.abs(o1 - maxOff) <= tolOff);
+    if (!spansWall) continue;
+
+    if (newValue < 0.04 || newValue > 2.5) {
+      return { error: 'Độ dày tường phải nằm trong khoảng 40mm – 2500mm.' };
+    }
+    const nextWall = { ...wall, thickness: newValue };
+    const [newMin, newMax] = getWallBodyRange(nextWall, defaultThickness);
+    const p1IsMin = Math.abs(o1 - minOff) <= Math.abs(o2 - minOff);
+    const d1 = p1IsMin ? newMin - minOff : newMax - maxOff;
+    const d2 = p1IsMin ? newMax - maxOff : newMin - minOff;
+    const nextDim = {
+      ...dim,
+      x1: dim.x1 + nx * d1,
+      y1: dim.y1 + ny * d1,
+      x2: dim.x2 + nx * d2,
+      y2: dim.y2 + ny * d2,
+    };
+    return {
+      items: items.map((x, idx) => (idx === i ? nextWall : idx === dimIndex ? nextDim : x)),
+      label: 'độ dày tường',
+    };
+  }
+
+  // 3. Kiểm tra dim đặt ngang qua chiều rộng / độ dày của cột (column)
+  for (let i = 0; i < items.length; i++) {
+    const col = items[i];
+    if (col?.type !== 'column') continue;
+    const rad = ((col.angle || 0) * Math.PI) / 180;
+    const cs = Math.cos(rad);
+    const sn = Math.sin(rad);
+    const toLocal = (pt) => {
+      const dx = pt[0] - col.x;
+      const dy = pt[1] - col.y;
+      return [dx * cs + dy * sn, -dx * sn + dy * cs];
+    };
+    const [u1, v1] = toLocal(p1);
+    const [u2, v2] = toLocal(p2);
+    const inU = u1 >= -0.08 && u1 <= col.w + 0.08 && u2 >= -0.08 && u2 <= col.w + 0.08;
+    const inV = v1 >= -0.08 && v1 <= col.h + 0.08 && v2 >= -0.08 && v2 <= col.h + 0.08;
+    if (!inU || !inV) continue;
+
+    const spansW =
+      Math.abs(v1 - v2) <= tolOff &&
+      ((Math.abs(u1) <= tolOff && Math.abs(u2 - col.w) <= tolOff) ||
+        (Math.abs(u2) <= tolOff && Math.abs(u1 - col.w) <= tolOff));
+    const spansH =
+      Math.abs(u1 - u2) <= tolOff &&
+      ((Math.abs(v1) <= tolOff && Math.abs(v2 - col.h) <= tolOff) ||
+        (Math.abs(v2) <= tolOff && Math.abs(v1 - col.h) <= tolOff));
+
+    if (spansW) {
+      const dw = newValue - col.w;
+      const p1IsEnd = u1 > u2;
+      const nextCol = { ...col, w: newValue };
+      const nextDim = {
+        ...dim,
+        x1: p1IsEnd ? dim.x1 + cs * dw : dim.x1,
+        y1: p1IsEnd ? dim.y1 + sn * dw : dim.y1,
+        x2: !p1IsEnd ? dim.x2 + cs * dw : dim.x2,
+        y2: !p1IsEnd ? dim.y2 + sn * dw : dim.y2,
+      };
+      return {
+        items: items.map((x, idx) => (idx === i ? nextCol : idx === dimIndex ? nextDim : x)),
+        label: 'kích thước cột',
+      };
+    }
+    if (spansH) {
+      const dh = newValue - col.h;
+      const p1IsEnd = v1 > v2;
+      const nextCol = { ...col, h: newValue };
+      const nextDim = {
+        ...dim,
+        x1: p1IsEnd ? dim.x1 - sn * dh : dim.x1,
+        y1: p1IsEnd ? dim.y1 + cs * dh : dim.y1,
+        x2: !p1IsEnd ? dim.x2 - sn * dh : dim.x2,
+        y2: !p1IsEnd ? dim.y2 + cs * dh : dim.y2,
+      };
+      return {
+        items: items.map((x, idx) => (idx === i ? nextCol : idx === dimIndex ? nextDim : x)),
+        label: 'kích thước cột',
+      };
+    }
+  }
+
+  return { error: 'Dim tự do này không đo độ dày tường / tường dày / cột nên chưa thể tự sửa kích thước.' };
 }
 
 /**

@@ -1895,7 +1895,7 @@ function drawWallElevation(ctx, wallView, items, scale, selectedIndex) {
   const activeItem = selectedIndex >= 0 ? items[selectedIndex] : null;
   if (activeItem?.type === 'wall_item') {
     drawElevationItemFourWayDims(ctx, activeItem, selectedIndex, scene, maxWallH, scale);
-  } else if (activeItem?.type === 'window' || activeItem?.type === 'door') {
+  } else if (activeItem?.type === 'window' || activeItem?.type === 'door' || activeItem?.type === 'opening') {
     const op = scene.openings.find((entry) => entry.itemIndex === selectedIndex);
     if (op) {
       drawElevationItemFourWayDims(
